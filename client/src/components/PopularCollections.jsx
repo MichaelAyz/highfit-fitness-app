@@ -43,7 +43,7 @@ export default function PopularCollections({ onSelectCollection }) {
         <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>Curated Curriculums</span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+      <div className="collections-grid">
         {collections.map((col) => {
           const IconComp = col.icon;
           return (

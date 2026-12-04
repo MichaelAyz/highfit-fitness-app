@@ -27,15 +27,18 @@ async function runVerification() {
   console.log(`[Setup] Temporary test server started on ${BASE_URL}`);
 
   try {
-    // Step 1: Database Prep
-    const testUserId = '123e4567-e89b-12d3-a456-426614174000';
-    const testEmail = 'test@test.com';
-
-    await query(
-      `INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)`,
-      [testUserId, testEmail, 'test_hash']
-    );
-    console.log(`[Step 1] Database Prep: User ${testEmail} verified/inserted successfully.`);
+    // Step 1: Database & Auth Prep (sign up a fresh test user to get an authenticated session cookie)
+    const testEmail = `verify-${Date.now()}@test.com`;
+    const signupRes = await fetch(`${BASE_URL}/api/v1/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'System Verifier', email: testEmail, password: 'verifypass123' })
+    });
+    if (!signupRes.ok) {
+      throw new Error(`Signup failed with status ${signupRes.status}`);
+    }
+    const sessionCookie = signupRes.headers.get('set-cookie').split(';')[0];
+    console.log(`[Step 1] Auth Prep: User ${testEmail} signed up with session cookie.`);
 
     // Count plans before generation
     const countBeforeRes = await query('SELECT COUNT(*) FROM plans');
@@ -90,18 +93,12 @@ async function runVerification() {
     // Step 3: Test /api/v1/generate-plan
     console.log('\n[Step 3] Testing POST /api/v1/generate-plan...');
     const generatePayload = {
-      user_id: testUserId,
-      constraints: {
-        nutrition: analyzeData.nutrition,
-        lifestyle_scores: analyzeData.lifestyle_scores,
-        training_strategy: analyzeData.training_strategy
-      },
-      simulation: analyzeData.simulation
+      raw_input: analyzePayload
     };
 
     const generateResponse = await fetch(`${BASE_URL}/api/v1/generate-plan`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
       body: JSON.stringify(generatePayload)
     });
 

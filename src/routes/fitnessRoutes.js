@@ -10,8 +10,10 @@ import { assembleSimulation } from '../planner/assembler.js';
 import { generateFinalPlan } from '../ai/service.js';
 import { exercises } from '../data/exercises.js';
 import { query } from '../db/index.js';
+import { requireAuth } from '../auth/index.js';
 
 const router = Router();
+const firstStr = (v) => (Array.isArray(v) ? v[0] : v);
 
 /**
  * POST /api/v1/analyze
@@ -28,11 +30,12 @@ router.post('/analyze', async (req, res, next) => {
     // 2. Assemble slot-based workout simulation
     const simulation = assembleSimulation(rawInput, constraints);
 
-    // Return the response matching spec
+    // Return the response matching spec (+ plain-English summary for Step 4)
     res.status(200).json({
       lifestyle_scores: constraints.lifestyle_scores,
       training_strategy: constraints.training_strategy,
       nutrition: constraints.nutrition,
+      summary: simulation.summary,
       simulation
     });
   } catch (err) {
@@ -44,37 +47,57 @@ router.post('/analyze', async (req, res, next) => {
  * POST /api/v1/generate-plan
  * Executes AI selection within deterministic valid options and saves atomically.
  */
-router.post('/generate-plan', async (req, res, next) => {
+router.post('/generate-plan', requireAuth, async (req, res, next) => {
   try {
-    const { user_id, constraints, simulation, raw_input } = req.body;
+    const { simulation, raw_input } = req.body;
 
-    let targetSimulation = simulation;
+    let targetSimulation;
+    let derivedConstraints = null;
 
-    // If full simulation wasn't provided directly, derive it from input and constraints
-    if (!targetSimulation) {
-      if (raw_input && constraints) {
-        targetSimulation = assembleSimulation(raw_input, constraints);
-      } else if (raw_input) {
-        const derivedConstraints = generateUserConstraints(raw_input);
-        targetSimulation = assembleSimulation(raw_input, derivedConstraints);
-      } else {
-        return res.status(400).json({
-          error: 'Missing required payload: provide either "simulation" or "raw_input"'
-        });
-      }
+    // Always derive constraints & simulation server-side when raw_input is supplied
+    if (raw_input) {
+      derivedConstraints = generateUserConstraints(raw_input);
+      targetSimulation = assembleSimulation(raw_input, derivedConstraints);
+    } else if (simulation?.days && Array.isArray(simulation.days)) {
+      targetSimulation = simulation;
+    } else {
+      return res.status(400).json({
+        error: 'Missing required payload: provide either "raw_input" or valid "simulation"'
+      });
     }
 
-    // 1. Finalize plan through AI service (with valid_options validation)
+    // 1. Finalize plan through AI service (with valid_options validation + source tracking)
     const finalPlan = await generateFinalPlan(targetSimulation);
+    const generationSource = finalPlan.generation_source || 'solver';
 
-    // 2. Persist to database atomically
+    // 2. Persist profile & active plan strictly scoped to authenticated req.user.id (never trust req.body.user_id)
     const planId = crypto.randomUUID();
-    const targetUserId = user_id || '123e4567-e89b-12d3-a456-426614174000';
+    const targetUserId = req.user.id;
 
     try {
       await query(
-        `INSERT INTO plans (id, user_id, active, structure_json) VALUES ($1, $2, $3, $4)`,
-        [planId, targetUserId, true, JSON.stringify(finalPlan)]
+        `INSERT INTO users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
+        [targetUserId, `${targetUserId}@local.highfit`]
+      );
+
+      if (raw_input && derivedConstraints) {
+        const assessmentVersion = raw_input.trainingLocation ? 2 : 1;
+        await query(
+          `INSERT INTO profiles (user_id, assessment_version, assessment_json, constraints_json, updated_at)
+           VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+           ON CONFLICT (user_id) DO UPDATE SET
+             assessment_version = EXCLUDED.assessment_version,
+             assessment_json = EXCLUDED.assessment_json,
+             constraints_json = EXCLUDED.constraints_json,
+             updated_at = CURRENT_TIMESTAMP`,
+          [targetUserId, assessmentVersion, JSON.stringify(raw_input), JSON.stringify(derivedConstraints)]
+        );
+      }
+
+      await query(`UPDATE plans SET active = FALSE WHERE user_id = $1`, [targetUserId]);
+      await query(
+        `INSERT INTO plans (id, user_id, active, generation_source, structure_json) VALUES ($1, $2, $3, $4, $5)`,
+        [planId, targetUserId, true, generationSource, JSON.stringify(finalPlan)]
       );
     } catch (dbErr) {
       console.error('[Database Error] Failed to persist plan:', dbErr);
@@ -88,8 +111,79 @@ router.post('/generate-plan', async (req, res, next) => {
       success: true,
       plan_id: planId,
       user_id: targetUserId,
+      generation_source: generationSource,
       plan: finalPlan,
       days: finalPlan.days // Include top-level days array for direct spec compatibility
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PUT /api/v1/plans/active
+ * Persists user exercise swaps on their currently active plan.
+ */
+router.put('/plans/active', requireAuth, async (req, res, next) => {
+  try {
+    const plan = req.body?.plan;
+    if (!plan || !Array.isArray(plan.days)) {
+      return res.status(400).json({ error: 'Valid plan object with days array is required.' });
+    }
+    const planId = crypto.randomUUID();
+    const generationSource = plan.generation_source || 'solver';
+
+    await query(`UPDATE plans SET active = FALSE WHERE user_id = $1`, [req.user.id]);
+    await query(
+      `INSERT INTO plans (id, user_id, active, generation_source, structure_json) VALUES ($1, $2, $3, $4, $5)`,
+      [planId, req.user.id, true, generationSource, JSON.stringify(plan)]
+    );
+
+    res.status(200).json({ success: true, plan_id: planId });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/v1/workouts
+ * Persists a completed workout log for the authenticated user (all weights stored in kg).
+ */
+router.post('/workouts', requireAuth, async (req, res, next) => {
+  try {
+    const {
+      plan_id = null,
+      day_label = 'Workout Session',
+      completed_at = new Date().toISOString(),
+      duration_seconds = 0,
+      total_volume_kg = 0,
+      sets_completed = 0,
+      sets = []
+    } = req.body || {};
+
+    const id = crypto.randomUUID();
+    const result = await query(
+      `INSERT INTO workout_logs (id, user_id, plan_id, day_label, completed_at, duration_seconds, total_volume_kg, sets_completed, sets_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      [
+        id,
+        req.user.id,
+        plan_id,
+        String(day_label).slice(0, 160),
+        completed_at,
+        Math.max(0, Math.round(Number(duration_seconds) || 0)),
+        Math.max(0, Number(total_volume_kg) || 0),
+        Math.max(0, Math.round(Number(sets_completed) || 0)),
+        JSON.stringify(Array.isArray(sets) ? sets : [])
+      ]
+    );
+
+    res.status(201).json({
+      success: true,
+      log: {
+        ...result.rows[0],
+        sets: Array.isArray(sets) ? sets : []
+      }
     });
   } catch (err) {
     next(err);
@@ -101,7 +195,10 @@ router.post('/generate-plan', async (req, res, next) => {
  * Returns the curated 50+ exercise library.
  */
 router.get('/exercises', (req, res) => {
-  const { pattern, equipment, difficulty, fatigue_cost } = req.query;
+  const pattern = firstStr(req.query.pattern);
+  const equipment = firstStr(req.query.equipment);
+  const difficulty = firstStr(req.query.difficulty);
+  const fatigue_cost = firstStr(req.query.fatigue_cost);
   let filtered = [...exercises];
 
   if (pattern) {
@@ -125,11 +222,14 @@ router.get('/exercises', (req, res) => {
 
 /**
  * GET /api/v1/plans
- * Fetches saved plans.
+ * Fetches saved plans strictly scoped to the authenticated user (prevents IDOR).
  */
-router.get('/plans', async (req, res, next) => {
+router.get('/plans', requireAuth, async (req, res, next) => {
   try {
-    const result = await query('SELECT * FROM plans ORDER BY created_at DESC');
+    const result = await query(
+      'SELECT * FROM plans WHERE user_id = $1 ORDER BY created_at DESC',
+      [req.user.id]
+    );
     res.status(200).json({
       total: result.rowCount || result.rows.length,
       plans: result.rows

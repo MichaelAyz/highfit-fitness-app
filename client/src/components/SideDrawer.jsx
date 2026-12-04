@@ -13,16 +13,15 @@ export default function SideDrawer({ isOpen, onClose, activeTab, setActiveTab, o
 
   return (
     <div 
-      className="modal-overlay" 
+      className="modal-overlay modal-overlay--drawer" 
       onClick={onClose}
-      style={{ justifyContent: 'flex-start' }}
     >
       <div 
         style={{
           width: '80%',
           maxWidth: '320px',
           height: '100%',
-          background: '#FFFFFF',
+          background: 'var(--bg-surface)',
           padding: '24px 20px',
           display: 'flex',
           flexDirection: 'column',

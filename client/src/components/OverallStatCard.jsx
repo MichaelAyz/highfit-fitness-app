@@ -1,28 +1,51 @@
 import { TrendingUp } from 'lucide-react';
 
-export default function OverallStatCard({ 
-  userWeight = 70, 
-  weightUnit = 'kg', 
-  targetDays = 3, 
-  completedSessions = 0 
+function getStartOfLocalWeek(now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffToMonday = (start.getDay() + 6) % 7;
+  start.setDate(start.getDate() - diffToMonday);
+  return start;
+}
+
+export default function OverallStatCard({
+  userWeight = 70,
+  weightUnit = 'kg',
+  targetDays = 3,
+  activities = []
 }) {
   const displayWeight = weightUnit === 'lbs'
     ? `${Math.round(userWeight * 2.20462)} lbs`
     : `${userWeight} kg`;
 
-  // Weekly days
   const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  
-  // Calculate which days have completed sessions
-  const activeDayCount = Math.min(completedSessions, 7);
+  const now = new Date();
+  const weekStart = getStartOfLocalWeek(now);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 7);
+  const todayIdx = (now.getDay() + 6) % 7;
+
+  // Map actual completed_at timestamps in the current local Mon-Sun week to their exact weekday
+  const completedDaySet = new Set();
+  let sessionsThisWeek = 0;
+
+  for (const act of activities) {
+    if (!act?.completed_at) continue;
+    const dt = new Date(act.completed_at);
+    if (Number.isNaN(dt.getTime())) continue;
+    if (dt >= weekStart && dt < weekEnd) {
+      sessionsThisWeek += 1;
+      completedDaySet.add((dt.getDay() + 6) % 7);
+    }
+  }
 
   const weeklyBars = daysOfWeek.map((day, idx) => {
-    const isCompleted = idx < activeDayCount;
+    const isCompleted = completedDaySet.has(idx);
+    const isToday = idx === todayIdx;
     return {
       label: day,
-      height: isCompleted ? 75 : 28,
+      height: isCompleted ? 76 : isToday ? 36 : 24,
       completed: isCompleted,
-      tag: isCompleted ? 'Done' : null
+      isToday
     };
   });
 
@@ -55,13 +78,13 @@ export default function OverallStatCard({
           borderRadius: '9999px',
           fontSize: '11px',
           fontWeight: '700',
-          color: completedSessions >= targetDays ? '#10E57A' : '#FF6433'
+          color: sessionsThisWeek >= targetDays ? '#10E57A' : '#FF6433'
         }}>
-          {completedSessions}/{targetDays} Days Complete
+          {sessionsThisWeek}/{targetDays} This Week
         </div>
       </div>
 
-      {/* Bar Chart Visualization for the Week */}
+      {/* Accurate Mon-Sun Bar Chart */}
       <div style={{
         display: 'flex',
         alignItems: 'flex-end',
@@ -72,8 +95,8 @@ export default function OverallStatCard({
         marginBottom: '14px'
       }}>
         {weeklyBars.map((bar) => (
-          <div 
-            key={bar.label} 
+          <div
+            key={bar.label}
             style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}
           >
             {bar.completed && (
@@ -89,19 +112,19 @@ export default function OverallStatCard({
                 ✓
               </span>
             )}
-            <div 
+            <div
               style={{
                 width: '22px',
                 height: `${bar.height}px`,
                 borderRadius: '12px',
-                background: bar.completed ? '#10E57A' : '#2A303C',
+                background: bar.completed ? '#10E57A' : bar.isToday ? '#40485A' : '#2A303C',
                 transition: 'all 0.3s ease'
               }}
             />
-            <span style={{ 
-              fontSize: '11px', 
-              color: bar.completed ? '#FFF' : '#657084', 
-              fontWeight: bar.completed ? '700' : '500' 
+            <span style={{
+              fontSize: '11px',
+              color: bar.completed ? '#10E57A' : bar.isToday ? '#FFFFFF' : '#657084',
+              fontWeight: bar.completed || bar.isToday ? '700' : '500'
             }}>
               {bar.label}
             </span>
@@ -111,16 +134,16 @@ export default function OverallStatCard({
 
       {/* Status Footer */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: completedSessions > 0 ? '#10E57A' : '#8E98A8', fontWeight: '700' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: sessionsThisWeek > 0 ? '#10E57A' : '#8E98A8', fontWeight: '700' }}>
           <TrendingUp size={15} />
           <span>
-            {completedSessions === 0 
-              ? 'Complete first workout to start weekly streak' 
-              : `Active Streak: ${completedSessions} session${completedSessions > 1 ? 's' : ''} logged`}
+            {sessionsThisWeek === 0
+              ? 'Complete a workout to light up today'
+              : `${sessionsThisWeek} workout${sessionsThisWeek > 1 ? 's' : ''} completed this week`}
           </span>
         </div>
         <span style={{ fontSize: '11px', color: '#8E98A8' }}>
-          This Week
+          Mon – Sun
         </span>
       </div>
     </div>

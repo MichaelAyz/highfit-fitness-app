@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
 import { exercises } from '../src/data/exercises.js';
 
 test('exercise catalog contains at least 50 curated movements', () => {
@@ -48,5 +50,17 @@ test('all exercise IDs are unique', () => {
   for (const ex of exercises) {
     assert.ok(!ids.has(ex.id), `Duplicate exercise ID: ${ex.id}`);
     ids.add(ex.id);
+  }
+});
+
+test('every exercise has locally bundled image assets and form cues on disk', () => {
+  for (const ex of exercises) {
+    assert.ok(Array.isArray(ex.images) && ex.images.length >= 1, `Missing images for ${ex.id}`);
+    assert.ok(Array.isArray(ex.form_cues) && ex.form_cues.length >= 1, `Missing form_cues for ${ex.id}`);
+    for (const imgPath of ex.images) {
+      const fullPath = path.join(process.cwd(), 'client', 'public', imgPath.replace(/^\//, ''));
+      assert.ok(fs.existsSync(fullPath), `Missing local image file on disk: ${fullPath}`);
+      assert.ok(fs.statSync(fullPath).size > 1000, `Image file too small/corrupt: ${fullPath}`);
+    }
   }
 });

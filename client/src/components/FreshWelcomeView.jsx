@@ -1,6 +1,6 @@
 import { Dumbbell, ArrowRight, ShieldCheck, Zap, Target } from 'lucide-react';
 
-export default function FreshWelcomeView({ onStartAssessment, onExploreSample }) {
+export default function FreshWelcomeView({ onStartAssessment, onOpenLogin }) {
   return (
     <div style={{
       display: 'flex',
@@ -178,15 +178,15 @@ export default function FreshWelcomeView({ onStartAssessment, onExploreSample })
         style={{
           background: 'none',
           border: 'none',
-          color: 'var(--text-muted)',
-          fontSize: '12px',
+          color: 'var(--text-secondary)',
+          fontSize: '13px',
           fontWeight: '600',
           cursor: 'pointer',
-          padding: '6px'
+          padding: '8px'
         }}
-        onClick={onExploreSample}
+        onClick={onOpenLogin}
       >
-        Or preview sample workout first
+        Already have an account? <span style={{ color: 'var(--primary-orange)', fontWeight: '700' }}>Log in</span>
       </button>
     </div>
   );

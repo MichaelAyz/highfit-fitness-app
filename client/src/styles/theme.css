@@ -59,6 +59,34 @@
   --font-mono: 'Space Grotesk', monospace;
 }
 
+/* Real Dark Theme Tokens (zero changes to existing light mode) */
+[data-theme="dark"] {
+  --primary-orange-light: rgba(255, 100, 51, 0.16);
+  --primary-orange-border: rgba(255, 100, 51, 0.38);
+  --accent-teal-light: rgba(0, 191, 165, 0.16);
+  --accent-purple-light: rgba(124, 77, 255, 0.18);
+  --accent-blue-light: rgba(41, 121, 255, 0.18);
+
+  --bg-canvas: #0E1117;
+  --bg-phone: #151922;
+  --bg-surface: #151922;
+  --bg-surface-subtle: #1D2330;
+  --bg-surface-elevated: #1E2432;
+  --bg-card: #161B24;
+
+  --text-main: #F3F6FC;
+  --text-secondary: #A6B0C3;
+  --text-muted: #768299;
+
+  --border-subtle: #202736;
+  --border-light: #2A3244;
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-nav: 0 -4px 20px rgba(0, 0, 0, 0.35);
+}
+
 /* Reset & Box Sizing */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -77,62 +105,141 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Layout Container: Mobile App Device Frame on Desktop, 100% full screen on Mobile */
+/* Layout Container: Full-viewport responsive web app across mobile, tablet, and desktop */
 .app-viewport {
   min-height: 100vh;
   display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 0;
+  flex-direction: column;
   background: var(--bg-canvas);
-}
-
-@media (min-width: 641px) {
-  .app-viewport {
-    padding: 24px 16px;
-  }
 }
 
 .mobile-frame {
   width: 100%;
-  max-width: 440px;
   min-height: 100vh;
-  background-color: var(--bg-phone);
+  background-color: var(--bg-canvas);
   display: flex;
   flex-direction: column;
   position: relative;
-  overflow: hidden;
-}
-
-@media (min-width: 641px) {
-  .mobile-frame {
-    min-height: 900px;
-    height: 94vh;
-    border-radius: var(--radius-xl);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.05);
-  }
 }
 
 /* Scrollable Screen Content */
 .screen-scroll-container {
   flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 16px 20px 100px 20px;
-  -webkit-overflow-scrolling: touch;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px 16px 96px 16px;
+}
+
+@media (min-width: 768px) {
+  .screen-scroll-container {
+    padding: 28px 24px 48px 24px;
+  }
 }
 
 /* Top App Header */
 .top-header {
-  padding: 14px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  padding: 12px 16px;
   background: var(--bg-phone);
   border-bottom: 1px solid var(--border-subtle);
   position: sticky;
   top: 0;
   z-index: 20;
+}
+
+.top-header-inner {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.desktop-nav {
+  display: none;
+}
+
+.desktop-nav-item {
+  background: none;
+  border: none;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.desktop-nav-item:hover {
+  background: var(--bg-surface-subtle);
+  color: var(--text-main);
+}
+
+.desktop-nav-item.active {
+  background: var(--primary-orange-light);
+  color: var(--primary-orange);
+  font-weight: 700;
+}
+
+@media (min-width: 768px) {
+  .top-header {
+    padding: 14px 24px;
+  }
+  .desktop-nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+/* Responsive Layout Grids */
+.responsive-dashboard-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+@media (min-width: 900px) {
+  .responsive-dashboard-grid {
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 24px;
+    align-items: start;
+  }
+}
+
+.responsive-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .responsive-cards-grid {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px;
+  }
+  .responsive-cards-grid .slot-card {
+    margin-bottom: 0;
+  }
+}
+
+.collections-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .collections-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
 }
 
 .header-btn {
@@ -202,7 +309,7 @@ html, body {
 
 .search-input:focus {
   border-color: var(--primary-orange);
-  background: #FFF;
+  background: var(--bg-surface);
 }
 
 .search-icon {
@@ -515,14 +622,14 @@ html, body {
   border-color: var(--text-secondary);
 }
 
-/* Bottom Navigation Bar (Matching Mockup) */
+/* Bottom Navigation Bar (Mobile only; hidden on tablet/desktop where top nav shows) */
 .bottom-nav {
-  position: absolute;
+  position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
   height: 72px;
-  background: #FFFFFF;
+  background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-nav);
   display: flex;
@@ -531,6 +638,12 @@ html, body {
   padding: 0 12px;
   padding-bottom: env(safe-area-inset-bottom, 0);
   z-index: 30;
+}
+
+@media (min-width: 768px) {
+  .bottom-nav {
+    display: none;
+  }
 }
 
 .nav-item {
@@ -563,11 +676,8 @@ html, body {
 
 /* Modal Overlays (Solid Backgrounds, No Blur) */
 .modal-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: fixed;
+  inset: 0;
   background: rgba(18, 22, 33, 0.6);
   display: flex;
   flex-direction: column;
@@ -577,7 +687,7 @@ html, body {
 }
 
 .modal-sheet {
-  background: #FFFFFF;
+  background: var(--bg-surface);
   border-top-left-radius: var(--radius-xl);
   border-top-right-radius: var(--radius-xl);
   padding: 24px 20px;
@@ -585,6 +695,34 @@ html, body {
   overflow-y: auto;
   box-shadow: var(--shadow-lg);
   animation: slideUp 0.25s ease;
+}
+
+@media (min-width: 641px) {
+  .modal-overlay {
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+  }
+  .modal-sheet {
+    width: 100%;
+    max-width: 540px;
+    border-radius: var(--radius-lg);
+  }
+}
+
+.modal-overlay.modal-overlay--drawer {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: stretch;
+  padding: 0;
+}
+
+.modal-overlay.modal-overlay--fullscreen {
+  background: var(--bg-surface);
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  padding: 0;
 }
 
 @keyframes fadeIn {
@@ -717,5 +855,5 @@ html, body {
 .form-input:focus {
   outline: none;
   border-color: var(--primary-orange);
-  background: #FFF;
+  background: var(--bg-surface);
 }

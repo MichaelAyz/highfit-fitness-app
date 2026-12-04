@@ -80,3 +80,34 @@ test('assembleSimulation constructs full multi-day routine with slots and prescr
     }
   }
 });
+
+test('assembleSimulation assigns per-day Gym vs Home equipment_context on mixed schedules', () => {
+  const userInput = {
+    age: 29,
+    gender: GENDER.MALE,
+    weightKg: 80,
+    heightCm: 180,
+    goal: GOAL.MUSCLE_GAIN,
+    sleepQuality: LEVEL_3.HIGH,
+    stressLevel: LEVEL_3.LOW,
+    timeAvailable: 60,
+    daysAvailable: 3,
+    trainingLocation: 'mixed',
+    gymDaysPerWeek: 2,
+    homeEquipment: ['Bodyweight', 'Band'],
+    injuries: ['neck_strain', 'elbow_pain']
+  };
+
+  const userConstraints = {
+    nutrition: { bmr: 1780, tdee: 2492, target_calories: 2742, protein_target: 160 },
+    lifestyle_scores: { recovery_capacity: 100, stress_load: LEVEL_3.LOW, time_constraint: TIME_CONSTRAINT.MODERATE },
+    training_strategy: { frequency_cap: 3, volume_tier: LEVEL_3.MED, intensity_tier: LEVEL_3.MED, fatigue_budget: LEVEL_3.MED }
+  };
+
+  const simulation = assembleSimulation(userInput, userConstraints);
+  assert.strictEqual(simulation.days[0].equipment_context.location, 'gym');
+  assert.strictEqual(simulation.days[1].equipment_context.location, 'gym');
+  assert.strictEqual(simulation.days[2].equipment_context.location, 'home');
+  assert.deepStrictEqual(simulation.days[2].equipment_context.allowed_equipment, ['Bodyweight', 'Band']);
+  assert.ok(simulation.summary && simulation.summary.why_split && simulation.summary.location_summary.includes('Mixed'));
+});

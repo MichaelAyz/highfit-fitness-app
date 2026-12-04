@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateDeterministicPlan } from '../src/ai/service.js';
+import { generateDeterministicPlan, validatePlanResponse } from '../src/ai/service.js';
 import { buildSystemPrompt } from '../src/ai/prompts.js';
 
 test('generateDeterministicPlan selects valid exercises from simulation slots', () => {
@@ -45,4 +45,43 @@ test('buildSystemPrompt returns non-empty structured JSON instruction', () => {
   const prompt = buildSystemPrompt(dummySimulation);
   assert.ok(typeof prompt === 'string' && prompt.length > 50);
   assert.ok(prompt.includes('JSON'));
+});
+
+test('validatePlanResponse enforces canonical day/pattern and sanitizes non-string reason', () => {
+  const sim = {
+    user_summary: { lifestyle_scores: { recovery_capacity: 75 } },
+    days: [
+      {
+        day: 'Day 1 - Canonical',
+        slots: [
+          {
+            pattern: 'Squat',
+            prescription: { sets: '3', reps: '8-10', rpe: 'RPE 8' },
+            valid_options: [
+              { id: 'squat_air', name: 'Air Squat', equipment: ['Bodyweight'], muscles_primary: ['Quads'] }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const llmPayload = {
+    days: [
+      {
+        day: 'Hallucinated Day Name',
+        slots: [
+          {
+            pattern: 'Wrong_Pattern',
+            selected_exercise_id: 'squat_air',
+            reason: { nested: 'object' }
+          }
+        ]
+      }
+    ]
+  };
+
+  assert.strictEqual(validatePlanResponse(llmPayload, sim), true);
+  assert.strictEqual(llmPayload.days[0].day, 'Day 1 - Canonical');
+  assert.strictEqual(llmPayload.days[0].slots[0].pattern, 'Squat');
+  assert.strictEqual(typeof llmPayload.days[0].slots[0].reason, 'string');
 });

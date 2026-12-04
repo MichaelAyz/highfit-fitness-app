@@ -156,50 +156,120 @@ export const fallbackSimulation = {
   ]
 };
 
-export async function analyzeUserData(input) {
+async function postJson(path, payload, fallbackFn, signal) {
+  let res;
   try {
-    const res = await fetch(`${API_BASE}/analyze`, {
+    res = await fetch(`${API_BASE}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input)
+      credentials: 'include',
+      body: JSON.stringify(payload),
+      signal
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } catch (err) {
-    console.warn('API /analyze unreachable, using deterministic local solver:', err.message);
-    return fallbackSimulation;
+  } catch (networkErr) {
+    if (networkErr.name === 'AbortError') throw networkErr;
+    console.warn(`API ${path} unreachable, using deterministic local solver:`, networkErr.message);
+    return fallbackFn();
+  }
+
+  // Never mask 4xx validation or 5xx server errors with hardcoded fallback data
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.message || errBody.error || `Request failed (HTTP ${res.status})`);
+  }
+
+  return res.json();
+}
+
+async function requestJson(path, options = {}) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(body.message || body.error || `Request failed (HTTP ${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+export async function fetchCurrentUser() {
+  try {
+    return await requestJson('/auth/me', { method: 'GET' });
+  } catch {
+    return null;
   }
 }
 
-export async function generateWorkoutPlan(payload) {
-  try {
-    const res = await fetch(`${API_BASE}/generate-plan`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } catch (err) {
-    console.warn('API /generate-plan unreachable, using simulated response:', err.message);
-    return {
+export function signupAccount(payload) {
+  return requestJson('/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export function loginAccount(payload) {
+  return requestJson('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export function logoutAccount() {
+  return requestJson('/auth/logout', { method: 'POST' });
+}
+
+export function updateUserSettings(partialSettings) {
+  return requestJson('/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(partialSettings)
+  });
+}
+
+export function saveActivePlan(plan) {
+  return requestJson('/plans/active', {
+    method: 'PUT',
+    body: JSON.stringify({ plan })
+  });
+}
+
+export function logWorkoutSession(payload) {
+  return requestJson('/workouts', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export function analyzeUserData(input, signal) {
+  return postJson('/analyze', input, () => fallbackSimulation, signal);
+}
+
+export function generateWorkoutPlan(payload, signal) {
+  return postJson(
+    '/generate-plan',
+    payload,
+    () => ({
       success: true,
-      plan: { days: fallbackSimulation.days },
+      generation_source: 'solver',
+      plan: { days: fallbackSimulation.days, generation_source: 'solver' },
       days: fallbackSimulation.days
-    };
-  }
+    }),
+    signal
+  );
 }
 
 export async function fetchExercises(filters = {}) {
   try {
     const query = new URLSearchParams(filters).toString();
-    const res = await fetch(`${API_BASE}/exercises?${query}`);
+    const res = await fetch(`${API_BASE}/exercises?${query}`, { credentials: 'include' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     return data.exercises;
   } catch (err) {
     console.warn('API /exercises unreachable, loading cached dataset');
-    // return dynamic fallback
     return [];
   }
 }

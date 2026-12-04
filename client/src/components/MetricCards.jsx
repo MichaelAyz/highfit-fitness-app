@@ -65,7 +65,10 @@ export default function MetricCards({ lifestyleScores, nutrition, strategy }) {
             <div className="metric-value">
               {recovery}<span className="metric-unit">%</span>
             </div>
-            <div className="metric-footer">Recovery Capacity</div>
+            <div className="metric-footer">Recovery Level</div>
+            <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+              Based on sleep, stress &amp; age
+            </div>
           </div>
         </div>
 

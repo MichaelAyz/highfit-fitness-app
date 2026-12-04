@@ -5,6 +5,8 @@ import {
   GENDER,
   GOAL,
   LEVEL_3,
+  SLEEP_TIERS,
+  INJURY_OPTIONS,
   MOVEMENT_PATTERN,
   EQUIPMENT,
 } from '../src/engine/types.js';
@@ -57,10 +59,34 @@ test('validateUserRawInput rejects non-object inputs', () => {
   assert.strictEqual(validateUserRawInput('string').valid, false);
 });
 
+test('validateUserRawInput rejects NaN and Infinity on numeric fields', () => {
+  const nanUser = {
+    age: NaN,
+    gender: GENDER.MALE,
+    weightKg: Infinity,
+    heightCm: 175,
+    goal: GOAL.MUSCLE_GAIN,
+    sleepQuality: LEVEL_3.HIGH,
+    stressLevel: LEVEL_3.LOW,
+    timeAvailable: NaN,
+    daysAvailable: 4,
+  };
+  const result = validateUserRawInput(nanUser);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.errors.some(e => e.includes('age')));
+  assert.ok(result.errors.some(e => e.includes('weightKg')));
+  assert.ok(result.errors.some(e => e.includes('timeAvailable')));
+});
+
 test('constants and enums are frozen and well-formed', () => {
   assert.ok(Object.isFrozen(GENDER));
   assert.ok(Object.isFrozen(GOAL));
   assert.ok(Object.isFrozen(LEVEL_3));
+  assert.ok(Object.isFrozen(SLEEP_TIERS));
+  assert.strictEqual(SLEEP_TIERS.Low.label, 'Under 5 hrs');
+  assert.strictEqual(SLEEP_TIERS.Med.label, '5–7 hrs');
+  assert.strictEqual(SLEEP_TIERS.High.label, '7+ hrs');
+  assert.strictEqual(INJURY_OPTIONS.length, 8);
   assert.ok(Object.isFrozen(MOVEMENT_PATTERN));
   assert.ok(Object.isFrozen(EQUIPMENT));
 });

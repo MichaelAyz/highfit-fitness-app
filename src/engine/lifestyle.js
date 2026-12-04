@@ -3,13 +3,13 @@
  * Lifestyle and recovery scoring to derive physiological constraints.
  */
 
-import { LEVEL_3, TIME_CONSTRAINT } from './types.js';
+import { LEVEL_3, TIME_CONSTRAINT, SLEEP_TIERS } from './types.js';
 
 /**
- * Calculates Recovery Capacity (0–100, clamped).
+ * Calculates Recovery Level (0–100, clamped).
  * Starts at 100 baseline.
- * Penalties:
- * - Sleep: Low (-20), Med (-10), High (0)
+ * Penalties (derived directly from SLEEP_TIERS):
+ * - Sleep: Under 5 hrs / Low (-20), 5–7 hrs / Med (-10), 7+ hrs / High (0)
  * - Stress: High (-20), Med (-10), Low (0)
  * - Age: > 40 (-10)
  * @param {string} sleepQuality 
@@ -20,11 +20,10 @@ import { LEVEL_3, TIME_CONSTRAINT } from './types.js';
 export function calculateRecoveryCapacity(sleepQuality, stressLevel, age) {
   let score = 100;
 
-  // Sleep Quality penalty
-  if (sleepQuality === LEVEL_3.LOW) {
-    score -= 20;
-  } else if (sleepQuality === LEVEL_3.MED) {
-    score -= 10;
+  // Sleep Quality penalty from canonical SLEEP_TIERS
+  const sleepTier = SLEEP_TIERS[sleepQuality];
+  if (sleepTier) {
+    score -= sleepTier.penalty;
   }
 
   // Stress Level penalty

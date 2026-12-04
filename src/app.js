@@ -5,12 +5,13 @@
 
 import express from 'express';
 import cors from 'cors';
+import authRoutes from './routes/authRoutes.js';
 import fitnessRoutes from './routes/fitnessRoutes.js';
 
 const app = express();
 
 // Middlewares
-app.use(cors());
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
 // Health Check
@@ -19,6 +20,7 @@ app.get('/api/health', (req, res) => {
 });
 
 // API Routes
+app.use('/api/v1', authRoutes);
 app.use('/api/v1', fitnessRoutes);
 
 // 404 Handler

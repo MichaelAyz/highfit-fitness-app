@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { ShieldAlert } from 'lucide-react';
+import { ShieldAlert, Search, X, Eye } from 'lucide-react';
+import ExercisePreview from '../components/ExercisePreview';
 
 export default function DiscoverTab({ exercises = [], searchQuery = '', setSearchQuery }) {
   const [selectedPattern, setSelectedPattern] = useState('All');
+  const [expandedId, setExpandedId] = useState(null);
 
   const patterns = [
     'All',
@@ -17,12 +19,14 @@ export default function DiscoverTab({ exercises = [], searchQuery = '', setSearc
     'Carry'
   ];
 
+  const q = searchQuery.trim().toLowerCase();
   const filtered = exercises.filter((ex) => {
     const matchesPattern = selectedPattern === 'All' || ex.pattern === selectedPattern;
-    const matchesSearch = !searchQuery || 
-      ex.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ex.pattern.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ex.equipment.some(eq => eq.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesSearch = !q ||
+      ex.name.toLowerCase().includes(q) ||
+      ex.pattern.toLowerCase().replace('_', ' ').includes(q) ||
+      ex.equipment.some(eq => eq.toLowerCase().includes(q)) ||
+      (ex.muscles_primary || []).some(m => m.toLowerCase().includes(q));
     return matchesPattern && matchesSearch;
   });
 
@@ -30,6 +34,43 @@ export default function DiscoverTab({ exercises = [], searchQuery = '', setSearc
     <div>
       <div className="section-header" style={{ marginTop: '0' }}>
         <h2 className="section-title">Exercise Library</h2>
+        <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>
+          {filtered.length} shown
+        </span>
+      </div>
+
+      {/* Live Search Bar */}
+      <div className="search-container" style={{ marginTop: '8px', marginBottom: '12px' }}>
+        <Search size={16} className="search-icon" />
+        <input
+          type="text"
+          className="search-input"
+          placeholder="Search by exercise, muscle, or equipment..."
+          aria-label="Search exercises"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery && setSearchQuery(e.target.value)}
+        />
+        {searchQuery && setSearchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label="Clear search"
+            style={{
+              position: 'absolute',
+              right: '12px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              background: 'none',
+              border: 'none',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center'
+            }}
+          >
+            <X size={15} />
+          </button>
+        )}
       </div>
 
       {/* Pattern Filter Pills */}
@@ -46,7 +87,20 @@ export default function DiscoverTab({ exercises = [], searchQuery = '', setSearc
       </div>
 
       {/* Exercise Cards */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      {filtered.length === 0 ? (
+        <div style={{
+          background: 'var(--bg-card)',
+          border: '1px solid var(--border-light)',
+          borderRadius: 'var(--radius-md)',
+          padding: '28px 16px',
+          textAlign: 'center',
+          color: 'var(--text-secondary)',
+          fontSize: '13px'
+        }}>
+          No exercises match "{searchQuery}". Try another muscle, movement, or equipment name.
+        </div>
+      ) : (
+      <div className="responsive-cards-grid">
         {filtered.map((ex) => (
           <div
             key={ex.id}
@@ -58,14 +112,22 @@ export default function DiscoverTab({ exercises = [], searchQuery = '', setSearc
               boxShadow: 'var(--shadow-sm)'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
-              <div>
-                <span className="slot-pattern-badge" style={{ marginBottom: '4px', display: 'inline-block' }}>
-                  {ex.pattern.replace('_', ' ')}
-                </span>
-                <h4 style={{ fontSize: '15px', fontWeight: '700', color: 'var(--text-main)' }}>
-                  {ex.name}
-                </h4>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <ExercisePreview
+                  exerciseId={ex.id}
+                  exerciseName={ex.name}
+                  images={ex.images}
+                  compact
+                />
+                <div>
+                  <span className="slot-pattern-badge" style={{ marginBottom: '4px', display: 'inline-block' }}>
+                    {ex.pattern.replace('_', ' ')}
+                  </span>
+                  <h4 style={{ fontSize: '15px', fontWeight: '700', color: 'var(--text-main)' }}>
+                    {ex.name}
+                  </h4>
+                </div>
               </div>
 
               <span style={{
@@ -73,6 +135,7 @@ export default function DiscoverTab({ exercises = [], searchQuery = '', setSearc
                 fontWeight: '700',
                 padding: '2px 7px',
                 borderRadius: '9999px',
+                flexShrink: 0,
                 background: ex.fatigue_cost === 'High' ? '#FFEBEE' : ex.fatigue_cost === 'Medium' ? '#FFF8E1' : '#E8F5E9',
                 color: ex.fatigue_cost === 'High' ? '#C62828' : ex.fatigue_cost === 'Medium' ? '#F57F17' : '#2E7D32'
               }}>
@@ -80,8 +143,28 @@ export default function DiscoverTab({ exercises = [], searchQuery = '', setSearc
               </span>
             </div>
 
-            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
-              <strong>Equipment:</strong> {ex.equipment?.join(', ')} · <strong>Difficulty:</strong> {ex.difficulty}
+            {expandedId === ex.id && (
+              <ExercisePreview
+                exerciseId={ex.id}
+                exerciseName={ex.name}
+                images={ex.images}
+                formCues={ex.form_cues}
+              />
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                <strong>Equipment:</strong> {ex.equipment?.join(', ')} · <strong>Difficulty:</strong> {ex.difficulty}
+              </div>
+              <button
+                type="button"
+                className="btn-slot-alt"
+                onClick={() => setExpandedId(expandedId === ex.id ? null : ex.id)}
+                style={{ flexShrink: 0 }}
+              >
+                <Eye size={11} style={{ display: 'inline', marginRight: '3px' }} />
+                {expandedId === ex.id ? 'Hide' : 'Guide'}
+              </button>
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -123,6 +206,7 @@ export default function DiscoverTab({ exercises = [], searchQuery = '', setSearc
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }

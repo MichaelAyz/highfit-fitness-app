@@ -47,6 +47,8 @@ export function generateDeterministicPlan(simulationResult) {
         selected_exercise_id: selected.id,
         selected_exercise_name: selected.name,
         equipment: selected.equipment,
+        images: selected.images || [],
+        form_cues: selected.form_cues || [],
         prescription: slotObj.prescription,
         reason
       };
@@ -54,6 +56,7 @@ export function generateDeterministicPlan(simulationResult) {
 
     return {
       day: dayObj.day,
+      equipment_context: dayObj.equipment_context || null,
       slots
     };
   });
@@ -61,17 +64,27 @@ export function generateDeterministicPlan(simulationResult) {
   return { days };
 }
 
+function sanitizeReason(reason, exercise, recoveryCapacity) {
+  if (typeof reason === 'string' && reason.trim().length > 0) {
+    return reason.trim().slice(0, 280);
+  }
+  const muscles = exercise.muscles_primary?.join(', ') || 'target muscles';
+  return `Selected to target ${muscles} safely at ${recoveryCapacity}% recovery capacity.`;
+}
+
 /**
  * Validates AI or fallback plan structure and checks that selected exercises exist in slot options.
  */
 export function validatePlanResponse(planJson, simulationResult) {
-  if (!planJson || !Array.isArray(planJson.days)) {
+  if (!planJson || typeof planJson !== 'object' || !Array.isArray(planJson.days)) {
     throw new Error('Plan response must contain a "days" array');
   }
 
   if (planJson.days.length !== simulationResult.days.length) {
     throw new Error(`Plan day count (${planJson.days.length}) does not match expected (${simulationResult.days.length})`);
   }
+
+  const recovery = simulationResult.user_summary?.lifestyle_scores?.recovery_capacity ?? 70;
 
   for (let d = 0; d < simulationResult.days.length; d++) {
     const expectedDay = simulationResult.days[d];
@@ -85,11 +98,16 @@ export function validatePlanResponse(planJson, simulationResult) {
       throw new Error(`Slot count mismatch on ${expectedDay.day}`);
     }
 
+    actualDay.day = expectedDay.day;
+    if (expectedDay.equipment_context) {
+      actualDay.equipment_context = expectedDay.equipment_context;
+    }
+
     for (let s = 0; s < expectedDay.slots.length; s++) {
       const expectedSlot = expectedDay.slots[s];
       const actualSlot = actualDay.slots[s];
 
-      if (!actualSlot.selected_exercise_id) {
+      if (!actualSlot || typeof actualSlot.selected_exercise_id !== 'string' || !actualSlot.selected_exercise_id) {
         throw new Error(`Missing selected_exercise_id for slot ${s + 1} on ${expectedDay.day}`);
       }
 
@@ -103,24 +121,31 @@ export function validatePlanResponse(planJson, simulationResult) {
         );
       }
 
-      // Enrich slot with metadata
+      // Enforce canonical slot metadata & safe string rationale
+      actualSlot.pattern = expectedSlot.pattern;
       actualSlot.selected_exercise_name = found.name;
       actualSlot.equipment = found.equipment;
+      actualSlot.images = found.images || [];
+      actualSlot.form_cues = found.form_cues || [];
       actualSlot.prescription = expectedSlot.prescription;
-      if (!actualSlot.reason) {
-        actualSlot.reason = `Selected to target ${found.muscles_primary?.join(', ')} safely within your current recovery capacity.`;
-      }
+      actualSlot.reason = sanitizeReason(actualSlot.reason, found, recovery);
     }
   }
 
   return true;
 }
 
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 /**
- * Calls the Google Gemini API with strict JSON schema enforcement.
+ * Calls the Google Gemini API with strict JSON schema enforcement and an AbortController timeout.
+ * Model selection is strictly server-side via process.env.GEMINI_MODEL.
  */
-async function callGeminiApi(prompt, apiKey) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+async function callGeminiApi(prompt, apiKey, timeoutMs = 12000) {
+  const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${apiKey}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('Gemini API request timed out')), timeoutMs);
 
   const payload = {
     contents: [
@@ -134,31 +159,39 @@ async function callGeminiApi(prompt, apiKey) {
     }
   };
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify(payload)
+    });
 
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Gemini API error (${response.status}): ${errText}`);
+    if (!response.ok) {
+      const errText = await response.text();
+      const err = new Error(`Gemini API error (${response.status}): ${errText}`);
+      err.status = response.status;
+      throw err;
+    }
+
+    const data = await response.json();
+    const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!textContent) {
+      throw new Error('Gemini API returned empty response');
+    }
+
+    const cleaned = textContent.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+    return JSON.parse(cleaned);
+  } finally {
+    clearTimeout(timer);
   }
-
-  const data = await response.json();
-  const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!textContent) {
-    throw new Error('Gemini API returned empty response');
-  }
-
-  return JSON.parse(textContent);
 }
 
 /**
  * Main AI Service Entry: Generates the finalized workout plan.
  * 
  * @param {Object} simulationResult - Output from assembleSimulation
- * @returns {Promise<Object>} Finalized plan JSON matching required schema
+ * @returns {Promise<Object>} Finalized plan JSON matching required schema + generation_source ('ai' | 'solver')
  */
 export async function generateFinalPlan(simulationResult) {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -167,25 +200,30 @@ export async function generateFinalPlan(simulationResult) {
   if (skipAi) {
     const fallbackPlan = generateDeterministicPlan(simulationResult);
     validatePlanResponse(fallbackPlan, simulationResult);
+    fallbackPlan.generation_source = 'solver';
     return fallbackPlan;
   }
 
   const prompt = buildSystemPrompt(simulationResult);
 
-  // Attempt API call with single retry on failure
+  // Attempt API call with a brief delay on transient errors
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const rawPlan = await callGeminiApi(prompt, apiKey);
       validatePlanResponse(rawPlan, simulationResult);
+      rawPlan.generation_source = 'ai';
       return rawPlan;
     } catch (err) {
-      if (attempt === 2) {
+      const isAuthErr = err.status === 401 || err.status === 403;
+      if (isAuthErr || attempt === 2) {
         // Fallback to deterministic plan rather than crashing the user workflow
         console.warn(`[AI Service] Gemini call failed (${err.message}). Falling back to deterministic solver.`);
         const fallback = generateDeterministicPlan(simulationResult);
         validatePlanResponse(fallback, simulationResult);
+        fallback.generation_source = 'solver';
         return fallback;
       }
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
 }

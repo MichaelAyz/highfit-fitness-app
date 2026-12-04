@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Dumbbell } from 'lucide-react';
+import { CheckCircle2, Dumbbell } from 'lucide-react';
 
 export default function LatestActivityList({ activities = [], onSelectWorkout }) {
   const hasActivities = activities && activities.length > 0;
@@ -7,11 +7,6 @@ export default function LatestActivityList({ activities = [], onSelectWorkout })
     <div style={{ marginBottom: '24px' }}>
       <div className="section-header">
         <h2 className="section-title">Latest Activity</h2>
-        {hasActivities && (
-          <button className="section-action-link" style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-            See more <ArrowRight size={13} />
-          </button>
-        )}
       </div>
 
       {!hasActivities ? (

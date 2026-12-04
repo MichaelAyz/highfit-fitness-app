@@ -53,9 +53,24 @@ export default function PlanTab({ plan, onStartWorkout, onOpenAlternatives, onOp
           alignItems: 'center'
         }}>
           <div>
-            <h3 style={{ fontSize: '15px', fontWeight: '800', color: 'var(--text-main)' }}>
-              {currentDay.day}
-            </h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: '800', color: 'var(--text-main)' }}>
+                {currentDay.day}
+              </h3>
+              {currentDay.equipment_context?.location && (
+                <span style={{
+                  fontSize: '10px',
+                  fontWeight: '800',
+                  padding: '2px 8px',
+                  borderRadius: '9999px',
+                  background: currentDay.equipment_context.location === 'home' ? 'var(--accent-teal-light)' : 'var(--primary-orange-light)',
+                  color: currentDay.equipment_context.location === 'home' ? 'var(--accent-teal)' : 'var(--primary-orange)',
+                  textTransform: 'uppercase'
+                }}>
+                  {currentDay.equipment_context.location === 'home' ? 'Home Day' : 'Gym Day'}
+                </span>
+              )}
+            </div>
             <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
               {currentDay.slots?.length || 0} Targeted Movement Slots
             </span>
@@ -73,13 +88,13 @@ export default function PlanTab({ plan, onStartWorkout, onOpenAlternatives, onOp
       )}
 
       {/* Slots List */}
-      <div style={{ marginBottom: '24px' }}>
+      <div className="responsive-cards-grid" style={{ marginBottom: '24px' }}>
         {currentDay?.slots?.map((slot, idx) => (
           <SlotCard
             key={idx}
             slot={slot}
             index={idx}
-            onOpenAlternatives={() => onOpenAlternatives(slot, idx, selectedDayIndex)}
+            onOpenAlternatives={() => onOpenAlternatives(slot, idx, selectedDayIndex, currentDay.equipment_context)}
           />
         ))}
       </div>

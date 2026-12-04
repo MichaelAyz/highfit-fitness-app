@@ -1,6 +1,9 @@
-import { Shuffle, Info } from 'lucide-react';
+import { useState } from 'react';
+import { Shuffle, Info, Eye } from 'lucide-react';
+import ExercisePreview from './ExercisePreview';
 
 export default function SlotCard({ slot, index, onOpenAlternatives }) {
+  const [showFormGuide, setShowFormGuide] = useState(false);
   const isCompleted = slot.completed;
 
   return (
@@ -22,9 +25,26 @@ export default function SlotCard({ slot, index, onOpenAlternatives }) {
         )}
       </div>
 
-      <div className="slot-title">
-        {slot.selected_exercise_name || slot.selected_exercise_id}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
+        <ExercisePreview
+          exerciseId={slot.selected_exercise_id}
+          exerciseName={slot.selected_exercise_name}
+          images={slot.images}
+          compact
+        />
+        <div className="slot-title" style={{ marginBottom: 0 }}>
+          {slot.selected_exercise_name || slot.selected_exercise_id}
+        </div>
       </div>
+
+      {showFormGuide && (
+        <ExercisePreview
+          exerciseId={slot.selected_exercise_id}
+          exerciseName={slot.selected_exercise_name}
+          images={slot.images}
+          formCues={slot.form_cues}
+        />
+      )}
 
       {slot.prescription && (
         <div className="slot-prescription">
@@ -43,8 +63,18 @@ export default function SlotCard({ slot, index, onOpenAlternatives }) {
       )}
 
       <div className="slot-actions">
+        <button
+          type="button"
+          className="btn-slot-alt"
+          onClick={() => setShowFormGuide((prev) => !prev)}
+        >
+          <Eye size={12} style={{ display: 'inline', marginRight: '4px' }} />
+          {showFormGuide ? 'Hide Form' : 'How to Do It'}
+        </button>
+
         {onOpenAlternatives && (
-          <button 
+          <button
+            type="button"
             className="btn-slot-alt"
             onClick={() => onOpenAlternatives(slot, index)}
           >

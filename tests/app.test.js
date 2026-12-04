@@ -85,6 +85,19 @@ test('GET /api/v1/exercises returns full exercise catalog', async () => {
   assert.ok(Array.isArray(data.exercises));
 });
 
+test('GET /api/v1/exercises safely handles duplicate query params', async () => {
+  const res = await fetch(`${baseUrl}/api/v1/exercises?pattern=Squat&pattern=Hinge`);
+  assert.strictEqual(res.status, 200);
+  const data = await res.json();
+  assert.ok(Array.isArray(data.exercises));
+  assert.ok(data.exercises.length > 0);
+});
+
+test('GET /api/v1/plans rejects unauthenticated requests with 401 (prevents IDOR)', async () => {
+  const res = await fetch(`${baseUrl}/api/v1/plans?user_id=non-existent-user`);
+  assert.strictEqual(res.status, 401);
+});
+
 test('GET unknown route returns 404 JSON', async () => {
   const res = await fetch(`${baseUrl}/api/v1/non-existent-route`);
   assert.strictEqual(res.status, 404);

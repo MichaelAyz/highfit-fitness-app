@@ -1,45 +1,83 @@
-import { useState } from 'react';
-import { X, ArrowRight, ShieldCheck } from 'lucide-react';
-import { analyzeUserData, generateWorkoutPlan } from '../services/api';
+import { useState, useRef, useEffect } from 'react';
+import { X, ArrowRight, ShieldCheck, Building2, Home as HomeIcon, Layers } from 'lucide-react';
+import { analyzeUserData, generateWorkoutPlan, signupAccount, loginAccount } from '../services/api';
 
-export default function OnboardingModal({ initialData, onClose, onPlanGenerated }) {
+const SLEEP_OPTIONS = [
+  { value: 'Low', label: 'Under 5 hrs', sub: 'Short sleep' },
+  { value: 'Med', label: '5–7 hrs', sub: 'Average' },
+  { value: 'High', label: '7+ hrs', sub: 'Well rested' }
+];
+
+const GYM_DEFAULTS = ['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight', 'Band'];
+const HOME_DEFAULTS = ['Bodyweight', 'Dumbbell', 'Band'];
+
+const INJURY_OPTIONS = [
+  { id: 'lower_back_load', label: 'Lower Back Sensitivity' },
+  { id: 'shoulder_impingement', label: 'Shoulder Pain / Impingement' },
+  { id: 'knee_acute_pain', label: 'Knee Pain' },
+  { id: 'wrist_pain', label: 'Wrist / Forearm Strain' },
+  { id: 'neck_strain', label: 'Neck / Upper Trap Tension' },
+  { id: 'elbow_pain', label: 'Elbow Tendonitis' },
+  { id: 'hip_impingement', label: 'Hip / Groin Tightness' },
+  { id: 'ankle_instability', label: 'Ankle Instability' }
+];
+
+function cmToFtIn(cm) {
+  const totalIn = Math.max(0, Math.round(cm / 2.54));
+  return { ft: Math.floor(totalIn / 12), inch: totalIn % 12 };
+}
+
+export default function OnboardingModal({ initialData, currentUser, settings, onClose, onPlanGenerated }) {
   const [step, setStep] = useState(1);
-  const [weightUnit, setWeightUnit] = useState('kg'); // 'kg' | 'lbs'
-  const [heightUnit, setHeightUnit] = useState('cm'); // 'cm' | 'ft'
+  const [weightUnit, setWeightUnit] = useState(settings?.weightUnit || initialData?.weightUnit || 'kg');
+  const [heightUnit, setHeightUnit] = useState(settings?.heightUnit || initialData?.heightUnit || 'cm');
+
+  // Value-first account creation fields (shown at Step 4 only for guests)
+  const [authMode, setAuthMode] = useState('signup');
+  const [accountName, setAccountName] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
 
   // Input states in both units
   const initialKg = initialData?.weightKg || 70;
   const initialCm = initialData?.heightCm || 175;
+  const initialFtIn = cmToFtIn(initialCm);
 
   const [weightKg, setWeightKg] = useState(initialKg);
   const [weightLbs, setWeightLbs] = useState(Math.round(initialKg * 2.20462));
 
   const [heightCm, setHeightCm] = useState(initialCm);
-  const [heightFeet, setHeightFeet] = useState(Math.floor(initialCm / 30.48));
-  const [heightInches, setHeightInches] = useState(Math.round((initialCm % 30.48) / 2.54));
+  const [heightFeet, setHeightFeet] = useState(initialFtIn.ft);
+  const [heightInches, setHeightInches] = useState(initialFtIn.inch);
+
+  const normalizeLevel = (v) => (v === 'Mid' ? 'Med' : (v || 'Med'));
 
   const [formData, setFormData] = useState({
     age: initialData?.age || 28,
     gender: initialData?.gender || 'Male',
     goal: initialData?.goal || 'MuscleGain',
-    sleepQuality: initialData?.sleepQuality === 'Med' ? 'Mid' : (initialData?.sleepQuality || 'Mid'),
-    stressLevel: initialData?.stressLevel === 'Med' ? 'Mid' : (initialData?.stressLevel || 'Mid'),
+    sleepQuality: normalizeLevel(initialData?.sleepQuality),
+    stressLevel: normalizeLevel(initialData?.stressLevel),
     timeAvailable: initialData?.timeAvailable || 45,
     daysAvailable: initialData?.daysAvailable || 3,
-    equipment_access: initialData?.equipment_access || ['Dumbbell', 'Bodyweight'],
+    trainingLocation: initialData?.trainingLocation || 'gym', // 'gym' | 'home' | 'mixed'
+    gymDaysPerWeek: initialData?.gymDaysPerWeek || 2,
+    homeEquipment: initialData?.homeEquipment || HOME_DEFAULTS,
+    equipment_access: initialData?.equipment_access || GYM_DEFAULTS,
     injuries: initialData?.injuries || []
   });
 
   const [analyzedResults, setAnalyzedResults] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const inFlightRef = useRef(false);
+  const abortRef = useRef(null);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
 
   const equipmentOptions = ['Barbell', 'Dumbbell', 'Bodyweight', 'Machine', 'Cable', 'Band'];
-  const injuryOptions = [
-    { id: 'lower_back_load', label: 'Lower Back Sensitivity' },
-    { id: 'shoulder_impingement', label: 'Shoulder Impingement' },
-    { id: 'knee_acute_pain', label: 'Knee Patellar Pain' },
-    { id: 'wrist_pain', label: 'Wrist Tendon Strain' }
-  ];
 
   // Weight conversion handlers
   const handleWeightKgChange = (val) => {
@@ -58,8 +96,9 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
   const handleHeightCmChange = (val) => {
     const num = Number(val);
     setHeightCm(num);
-    setHeightFeet(Math.floor(num / 30.48));
-    setHeightInches(Math.round((num % 30.48) / 2.54));
+    const { ft, inch } = cmToFtIn(num);
+    setHeightFeet(ft);
+    setHeightInches(inch);
   };
 
   const handleHeightFtInChange = (ft, inch) => {
@@ -70,12 +109,62 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
     setHeightCm(Math.round(f * 30.48 + i * 2.54));
   };
 
-  const handleEquipmentToggle = (item) => {
-    const list = formData.equipment_access || [];
-    if (list.includes(item)) {
-      setFormData({ ...formData, equipment_access: list.filter(i => i !== item) });
+  const validateStep1 = () => {
+    if (!Number.isFinite(formData.age) || formData.age < 18 || formData.age > 65) {
+      setErrorMsg('Please enter an age between 18 and 65.');
+      return false;
+    }
+    if (!Number.isFinite(weightKg) || weightKg < 30 || weightKg > 300) {
+      setErrorMsg('Please enter a valid weight (30–300 kg / 66–660 lbs).');
+      return false;
+    }
+    if (!Number.isFinite(heightCm) || heightCm < 100 || heightCm > 250) {
+      setErrorMsg('Please enter a valid height (100–250 cm / 3\'4"–8\'2").');
+      return false;
+    }
+    setErrorMsg('');
+    return true;
+  };
+
+  const validateStep2 = () => {
+    if (!Number.isFinite(formData.timeAvailable) || formData.timeAvailable < 15 || formData.timeAvailable > 240) {
+      setErrorMsg('Workout time must be between 15 and 240 minutes.');
+      return false;
+    }
+    if (!Number.isFinite(formData.daysAvailable) || formData.daysAvailable < 2 || formData.daysAvailable > 6) {
+      setErrorMsg('Days per week must be between 2 and 6.');
+      return false;
+    }
+    setErrorMsg('');
+    return true;
+  };
+
+  const handleLocationSelect = (loc) => {
+    if (loc === 'gym') {
+      setFormData({ ...formData, trainingLocation: 'gym', equipment_access: GYM_DEFAULTS });
+    } else if (loc === 'home') {
+      const homeGear = formData.homeEquipment?.length > 0 ? formData.homeEquipment : HOME_DEFAULTS;
+      setFormData({ ...formData, trainingLocation: 'home', homeEquipment: homeGear, equipment_access: homeGear });
     } else {
-      setFormData({ ...formData, equipment_access: [...list, item] });
+      const maxGymDays = Math.max(1, (formData.daysAvailable || 3) - 1);
+      const gymDays = Math.min(formData.gymDaysPerWeek || 2, maxGymDays);
+      setFormData({
+        ...formData,
+        trainingLocation: 'mixed',
+        gymDaysPerWeek: gymDays,
+        equipment_access: GYM_DEFAULTS
+      });
+    }
+  };
+
+  const handleEquipmentToggle = (item, targetField = 'equipment_access') => {
+    const list = formData[targetField] || [];
+    const next = list.includes(item) ? list.filter(i => i !== item) : [...list, item];
+    const safeNext = next.length > 0 ? next : ['Bodyweight'];
+    if (targetField === 'homeEquipment' && formData.trainingLocation === 'home') {
+      setFormData({ ...formData, homeEquipment: safeNext, equipment_access: safeNext });
+    } else {
+      setFormData({ ...formData, [targetField]: safeNext });
     }
   };
 
@@ -88,44 +177,99 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
     }
   };
 
-  // Step 3 -> 4: Run /api/v1/analyze to review constraints
+  const buildApiPayload = () => ({
+    ...formData,
+    weightKg,
+    heightCm,
+    weightUnit,
+    heightUnit,
+    gymEquipment: formData.trainingLocation === 'gym' ? formData.equipment_access : GYM_DEFAULTS,
+    homeEquipment: formData.homeEquipment?.length > 0 ? formData.homeEquipment : ['Bodyweight'],
+    sleepQuality: normalizeLevel(formData.sleepQuality),
+    stressLevel: normalizeLevel(formData.stressLevel),
+  });
+
+  // Step 3 -> 4: Run /api/v1/analyze to review plain-English plan summary
   const handleProceedToReview = async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setErrorMsg('');
     setLoading(true);
 
-    // Map 'Mid' back to 'Med' for API schema compliance
-    const apiPayload = {
-      ...formData,
-      weightKg,
-      heightCm,
-      sleepQuality: formData.sleepQuality === 'Mid' ? 'Med' : formData.sleepQuality,
-      stressLevel: formData.stressLevel === 'Mid' ? 'Med' : formData.stressLevel,
-    };
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     try {
-      const results = await analyzeUserData(apiPayload);
+      const results = await analyzeUserData(buildApiPayload(), controller.signal);
       setAnalyzedResults(results);
       setStep(4);
     } catch (e) {
-      console.error(e);
+      if (e.name !== 'AbortError') {
+        console.error(e);
+        setErrorMsg(e.message || 'Could not analyze profile. Check your inputs.');
+      }
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   };
 
-  // Final Step: Generate AI Plan
+  // Final Step: Value-first account creation (if guest) + Generate & Persist Plan
   const handleFinalizePlan = async () => {
+    if (inFlightRef.current || !analyzedResults) return;
+    setErrorMsg('');
+
+    if (!currentUser) {
+      if (authMode === 'signup' && accountName.trim().length < 2) {
+        setErrorMsg('Please enter your name (at least 2 characters) to save your plan.');
+        return;
+      }
+      if (!accountEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail.trim())) {
+        setErrorMsg('Please enter a valid email address.');
+        return;
+      }
+      if (accountPassword.length < 6) {
+        setErrorMsg('Password must be at least 6 characters.');
+        return;
+      }
+    }
+
+    inFlightRef.current = true;
     setLoading(true);
-    const apiPayload = {
-      ...formData,
-      weightKg,
-      heightCm,
-      sleepQuality: formData.sleepQuality === 'Mid' ? 'Med' : formData.sleepQuality,
-      stressLevel: formData.stressLevel === 'Mid' ? 'Med' : formData.stressLevel,
-    };
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const apiPayload = buildApiPayload();
 
     try {
+      let authedUser = currentUser;
+      let updatedSettings = { ...(settings || {}), weightUnit, heightUnit };
+
+      if (!authedUser) {
+        if (authMode === 'signup') {
+          const authRes = await signupAccount({
+            name: accountName.trim(),
+            email: accountEmail.trim(),
+            password: accountPassword,
+            settings: updatedSettings
+          });
+          authedUser = authRes.user;
+          updatedSettings = authRes.settings || updatedSettings;
+        } else {
+          const authRes = await loginAccount({
+            email: accountEmail.trim(),
+            password: accountPassword
+          });
+          authedUser = authRes.user;
+          updatedSettings = { ...(authRes.settings || {}), weightUnit, heightUnit };
+        }
+      }
+
       const response = await generateWorkoutPlan({
-        user_id: '123e4567-e89b-12d3-a456-426614174000',
+        user_id: authedUser?.id,
         constraints: {
           nutrition: analyzedResults.nutrition,
           lifestyle_scores: analyzedResults.lifestyle_scores,
@@ -133,40 +277,67 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
         },
         simulation: analyzedResults.simulation,
         raw_input: apiPayload
-      });
+      }, controller.signal);
 
       onPlanGenerated({
-        userData: { ...apiPayload, weightUnit, heightUnit },
+        user: authedUser,
+        settings: updatedSettings,
+        userData: apiPayload,
         lifestyleScores: analyzedResults.lifestyle_scores,
         trainingStrategy: analyzedResults.training_strategy,
         nutrition: analyzedResults.nutrition,
-        plan: response.plan || response
+        plan: {
+          ...(response.plan || response),
+          id: response.plan_id,
+          generation_source: response.generation_source || response.plan?.generation_source || 'solver'
+        }
       });
       onClose();
     } catch (err) {
-      console.error(err);
-      alert('Plan creation failed: ' + err.message);
+      if (err.name !== 'AbortError') {
+        console.error(err);
+        setErrorMsg(err.message || 'Plan creation failed. Please try again.');
+      }
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   };
+
+  const summary = analyzedResults?.summary || analyzedResults?.simulation?.summary;
+  const maxGymDaysChoice = Math.max(1, (formData.daysAvailable || 3) - 1);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
           <div>
-            <h3 style={{ fontSize: '18px', fontWeight: '800' }}>
-              {step === 4 ? 'Your Plan Summary' : 'Personalized Assessment'}
+            <h3 style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-main)' }}>
+              {step === 4 ? 'Your Personalized Plan Summary' : 'Personalized Assessment'}
             </h3>
             <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-              Step {step} of 4 · Tailored to your goals and lifestyle
+              Step {step} of 4 · Tailored to your goals, sleep, and setup
             </p>
           </div>
           <button onClick={onClose} className="header-btn" style={{ width: '32px', height: '32px' }}>
             <X size={16} />
           </button>
         </div>
+
+        {errorMsg && (
+          <div style={{
+            background: '#FFEBEE',
+            border: '1px solid #FFCDD2',
+            color: '#C62828',
+            borderRadius: 'var(--radius-sm)',
+            padding: '10px 12px',
+            fontSize: '12px',
+            fontWeight: '600',
+            marginBottom: '14px'
+          }}>
+            {errorMsg}
+          </div>
+        )}
 
         {/* STEP 1: BIOMETRICS & GOAL */}
         {step === 1 && (
@@ -216,38 +387,25 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                 <label className="form-label" style={{ margin: 0 }}>Weight</label>
                 <div style={{ display: 'flex', gap: '4px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setWeightUnit('kg')}
-                    style={{
-                      padding: '2px 8px',
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      borderRadius: '4px',
-                      border: '1px solid var(--border-light)',
-                      background: weightUnit === 'kg' ? 'var(--primary-orange)' : 'var(--bg-surface-subtle)',
-                      color: weightUnit === 'kg' ? '#FFF' : 'var(--text-secondary)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    kg
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWeightUnit('lbs')}
-                    style={{
-                      padding: '2px 8px',
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      borderRadius: '4px',
-                      border: '1px solid var(--border-light)',
-                      background: weightUnit === 'lbs' ? 'var(--primary-orange)' : 'var(--bg-surface-subtle)',
-                      color: weightUnit === 'lbs' ? '#FFF' : 'var(--text-secondary)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    lbs
-                  </button>
+                  {['kg', 'lbs'].map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => setWeightUnit(u)}
+                      style={{
+                        padding: '2px 8px',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        borderRadius: '4px',
+                        border: '1px solid var(--border-light)',
+                        background: weightUnit === u ? 'var(--primary-orange)' : 'var(--bg-surface-subtle)',
+                        color: weightUnit === u ? '#FFF' : 'var(--text-secondary)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {u}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -277,38 +435,28 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                 <label className="form-label" style={{ margin: 0 }}>Height</label>
                 <div style={{ display: 'flex', gap: '4px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setHeightUnit('cm')}
-                    style={{
-                      padding: '2px 8px',
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      borderRadius: '4px',
-                      border: '1px solid var(--border-light)',
-                      background: heightUnit === 'cm' ? 'var(--primary-orange)' : 'var(--bg-surface-subtle)',
-                      color: heightUnit === 'cm' ? '#FFF' : 'var(--text-secondary)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    cm
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHeightUnit('ft')}
-                    style={{
-                      padding: '2px 8px',
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      borderRadius: '4px',
-                      border: '1px solid var(--border-light)',
-                      background: heightUnit === 'ft' ? 'var(--primary-orange)' : 'var(--bg-surface-subtle)',
-                      color: heightUnit === 'ft' ? '#FFF' : 'var(--text-secondary)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    ft / in
-                  </button>
+                  {[
+                    { id: 'cm', label: 'cm' },
+                    { id: 'ft', label: 'ft / in' }
+                  ].map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => setHeightUnit(u.id)}
+                      style={{
+                        padding: '2px 8px',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        borderRadius: '4px',
+                        border: '1px solid var(--border-light)',
+                        background: heightUnit === u.id ? 'var(--primary-orange)' : 'var(--bg-surface-subtle)',
+                        color: heightUnit === u.id ? '#FFF' : 'var(--text-secondary)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {u.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -349,43 +497,59 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
             <button
               className="btn-start-workout"
               style={{ width: '100%', justifyContent: 'center', marginTop: '16px' }}
-              onClick={() => setStep(2)}
+              onClick={() => { if (validateStep1()) setStep(2); }}
             >
-              Continue to Lifestyle <ArrowRight size={16} />
+              Continue to Sleep &amp; Schedule <ArrowRight size={16} />
             </button>
           </div>
         )}
 
-        {/* STEP 2: LIFESTYLE & AVAILABILITY */}
+        {/* STEP 2: LIFESTYLE, CONTIGUOUS SLEEP RANGES & AVAILABILITY */}
         {step === 2 && (
           <div>
             <div className="form-group">
-              <label className="form-label">Sleep Quality</label>
-              <div className="pill-group">
-                {['Low', 'Mid', 'High'].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`pill-item ${formData.sleepQuality === s ? 'active' : ''}`}
-                    onClick={() => setFormData({ ...formData, sleepQuality: s })}
-                  >
-                    {s} Sleep {s === 'High' ? '(Great)' : s === 'Mid' ? '(Normal)' : '(Tired)'}
-                  </button>
-                ))}
+              <label className="form-label">How many hours do you typically sleep per night?</label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                {SLEEP_OPTIONS.map((opt) => {
+                  const active = formData.sleepQuality === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, sleepQuality: opt.value })}
+                      style={{
+                        padding: '10px 8px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: `1px solid ${active ? 'var(--primary-orange)' : 'var(--border-light)'}`,
+                        background: active ? 'var(--primary-orange)' : 'var(--bg-surface-subtle)',
+                        color: active ? '#FFF' : 'var(--text-main)',
+                        cursor: 'pointer',
+                        textAlign: 'center'
+                      }}
+                    >
+                      <div style={{ fontSize: '13px', fontWeight: '800' }}>{opt.label}</div>
+                      <div style={{ fontSize: '10px', opacity: active ? 0.9 : 0.7 }}>{opt.sub}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div className="form-group">
               <label className="form-label">Current Life Stress</label>
               <div className="pill-group">
-                {['Low', 'Mid', 'High'].map((st) => (
+                {[
+                  { value: 'Low', label: 'Low Stress' },
+                  { value: 'Med', label: 'Average Stress' },
+                  { value: 'High', label: 'High Stress' }
+                ].map((st) => (
                   <button
-                    key={st}
+                    key={st.value}
                     type="button"
-                    className={`pill-item ${formData.stressLevel === st ? 'active' : ''}`}
-                    onClick={() => setFormData({ ...formData, stressLevel: st })}
+                    className={`pill-item ${formData.stressLevel === st.value ? 'active' : ''}`}
+                    onClick={() => setFormData({ ...formData, stressLevel: st.value })}
                   >
-                    {st} Stress
+                    {st.label}
                   </button>
                 ))}
               </div>
@@ -419,35 +583,100 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
                 type="button"
                 className="btn-slot-alt"
                 style={{ flex: 1 }}
-                onClick={() => setStep(1)}
+                onClick={() => { setErrorMsg(''); setStep(1); }}
               >
                 Back
               </button>
               <button
                 className="btn-start-workout"
                 style={{ flex: 2, justifyContent: 'center' }}
-                onClick={() => setStep(3)}
+                onClick={() => { if (validateStep2()) setStep(3); }}
               >
-                Next: Gear & Comfort <ArrowRight size={16} />
+                Next: Gym Access &amp; Safety <ArrowRight size={16} />
               </button>
             </div>
           </div>
         )}
 
-        {/* STEP 3: EQUIPMENT ACCESS & INJURIES */}
+        {/* STEP 3: GYM/HOME/MIXED ACCESS, EQUIPMENT & 8 AREAS TO PROTECT */}
         {step === 3 && (
           <div>
             <div className="form-group">
-              <label className="form-label">What equipment do you have access to?</label>
+              <label className="form-label">Where will you train?</label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                {[
+                  { id: 'gym', label: 'Gym Only', icon: Building2 },
+                  { id: 'home', label: 'Home Only', icon: HomeIcon },
+                  { id: 'mixed', label: 'Mixed', icon: Layers }
+                ].map((loc) => {
+                  const IconComp = loc.icon;
+                  const active = formData.trainingLocation === loc.id;
+                  return (
+                    <button
+                      key={loc.id}
+                      type="button"
+                      onClick={() => handleLocationSelect(loc.id)}
+                      style={{
+                        padding: '10px 8px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: `1px solid ${active ? 'var(--primary-orange)' : 'var(--border-light)'}`,
+                        background: active ? 'var(--primary-orange)' : 'var(--bg-surface-subtle)',
+                        color: active ? '#FFF' : 'var(--text-main)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '12px',
+                        fontWeight: '700'
+                      }}
+                    >
+                      <IconComp size={16} />
+                      <span>{loc.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {formData.trainingLocation === 'mixed' && (
+              <div className="form-group" style={{ background: 'var(--bg-surface-subtle)', padding: '12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-light)' }}>
+                <label className="form-label" style={{ marginBottom: '8px' }}>
+                  How many of your {formData.daysAvailable} days will be at the gym?
+                </label>
+                <div className="pill-group">
+                  {Array.from({ length: maxGymDaysChoice }, (_, idx) => idx + 1).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`pill-item ${formData.gymDaysPerWeek === n ? 'active' : ''}`}
+                      onClick={() => setFormData({ ...formData, gymDaysPerWeek: n })}
+                    >
+                      {n} Gym · {Math.max(1, formData.daysAvailable - n)} Home
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="form-group">
+              <label className="form-label">
+                {formData.trainingLocation === 'mixed'
+                  ? 'Equipment available for your Home days:'
+                  : formData.trainingLocation === 'home'
+                    ? 'What equipment do you have at home?'
+                    : 'Gym equipment available (adjust if needed):'}
+              </label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 {equipmentOptions.map((eq) => {
-                  const active = (formData.equipment_access || []).includes(eq);
+                  const targetField = formData.trainingLocation === 'gym' ? 'equipment_access' : 'homeEquipment';
+                  const active = (formData[targetField] || []).includes(eq);
                   return (
                     <button
                       key={eq}
                       type="button"
                       className={`pill-item ${active ? 'active' : ''}`}
-                      onClick={() => handleEquipmentToggle(eq)}
+                      onClick={() => handleEquipmentToggle(eq, targetField)}
                     >
                       {active ? '✓ ' : '+ '} {eq}
                     </button>
@@ -458,40 +687,44 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
 
             <div className="form-group" style={{ marginTop: '14px' }}>
               <label className="form-label">Any areas to protect? (Optional)</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {injuryOptions.map((inj) => {
+              <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                We automatically swap out high-strain movements for selected areas (not medical advice).
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                {INJURY_OPTIONS.map((inj) => {
                   const checked = (formData.injuries || []).includes(inj.id);
                   return (
                     <div
                       key={inj.id}
                       onClick={() => handleInjuryToggle(inj.id)}
                       style={{
-                        padding: '10px 14px',
+                        padding: '9px 10px',
                         borderRadius: 'var(--radius-sm)',
                         border: `1px solid ${checked ? '#FF6433' : 'var(--border-light)'}`,
                         background: checked ? 'var(--primary-orange-light)' : 'var(--bg-surface-subtle)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        gap: '6px',
                         cursor: 'pointer'
                       }}
                     >
-                      <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text-main)' }}>
+                      <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main)' }}>
                         {inj.label}
                       </span>
-                      {checked && <span style={{ color: 'var(--primary-orange)', fontWeight: '700', fontSize: '12px' }}>Avoided</span>}
+                      {checked && <span style={{ color: 'var(--primary-orange)', fontWeight: '800', fontSize: '11px' }}>✓</span>}
                     </div>
                   );
                 })}
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+            <div style={{ display: 'flex', gap: '10px', marginTop: '18px' }}>
               <button
                 type="button"
                 className="btn-slot-alt"
                 style={{ flex: 1 }}
-                onClick={() => setStep(2)}
+                onClick={() => { setErrorMsg(''); setStep(2); }}
               >
                 Back
               </button>
@@ -507,7 +740,7 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
           </div>
         )}
 
-        {/* STEP 4: PLAN SUMMARY */}
+        {/* STEP 4: DETAILED PLAIN-ENGLISH PLAN SUMMARY + VALUE-FIRST SIGNUP */}
         {step === 4 && analyzedResults && (
           <div>
             <div style={{
@@ -515,18 +748,24 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
               border: '1px solid var(--border-light)',
               borderRadius: 'var(--radius-md)',
               padding: '16px',
-              marginBottom: '16px'
+              marginBottom: '14px'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
                 <ShieldCheck size={20} color="var(--primary-orange)" />
-                <span style={{ fontSize: '14px', fontWeight: '800' }}>
-                  Plan Rules Confirmed
+                <span style={{ fontSize: '14px', fontWeight: '800', color: 'var(--text-main)' }}>
+                  {summary?.split_name || 'Your Custom Training Split'}
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12px' }}>
+              {summary?.why_split && (
+                <p style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '12px' }}>
+                  {summary.why_split}
+                </p>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12px', marginBottom: '12px' }}>
                 <div>
-                  <span style={{ color: 'var(--text-secondary)' }}>Recovery Capacity:</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>Recovery Level:</span>
                   <div style={{ fontWeight: '800', fontSize: '16px', color: 'var(--text-main)' }}>
                     {analyzedResults.lifestyle_scores.recovery_capacity}%
                   </div>
@@ -538,32 +777,129 @@ export default function OnboardingModal({ initialData, onClose, onPlanGenerated 
                   </div>
                 </div>
                 <div>
-                  <span style={{ color: 'var(--text-secondary)' }}>Daily Target Calories:</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>Daily Calories:</span>
                   <div style={{ fontWeight: '800', fontSize: '16px', color: 'var(--text-main)' }}>
-                    {analyzedResults.nutrition.target_calories} kcal
+                    {analyzedResults.nutrition.target_calories.toLocaleString()} kcal
                   </div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--text-secondary)' }}>Daily Protein:</span>
                   <div style={{ fontWeight: '800', fontSize: '16px', color: 'var(--text-main)' }}>
-                    {analyzedResults.nutrition.protein_target}g
+                    {analyzedResults.nutrition.protein_target}g / day
                   </div>
                 </div>
               </div>
+
+              {summary && (
+                <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                  <div><strong style={{ color: 'var(--text-main)' }}>Setup:</strong> {summary.location_summary}</div>
+                  <div><strong style={{ color: 'var(--text-main)' }}>Food Guide:</strong> {summary.nutrition_summary}</div>
+                  <div><strong style={{ color: 'var(--text-main)' }}>Joint Safety:</strong> {summary.safety_summary}</div>
+                </div>
+              )}
+
+              {summary?.day_previews?.length > 0 && (
+                <div style={{ marginTop: '10px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {summary.day_previews.map((d, i) => (
+                    <span
+                      key={i}
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        padding: '3px 8px',
+                        borderRadius: '9999px',
+                        background: 'var(--bg-card)',
+                        border: '1px solid var(--border-light)',
+                        color: 'var(--text-main)'
+                      }}
+                    >
+                      Day {i + 1} · {d.location === 'home' ? 'Home' : 'Gym'} ({d.slot_count})
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.4, marginBottom: '16px' }}>
-              Your routine will be created using your available equipment and personalized set/rep ranges to guarantee safety and progress.
-            </p>
+            {!currentUser && (
+              <div style={{
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border-light)',
+                borderRadius: 'var(--radius-md)',
+                padding: '14px',
+                marginBottom: '14px'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                  <span style={{ fontSize: '13px', fontWeight: '800', color: 'var(--text-main)' }}>
+                    {authMode === 'signup' ? 'Create Account to Save Your Plan' : 'Log In to Save Your Plan'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => { setErrorMsg(''); setAuthMode(authMode === 'signup' ? 'login' : 'signup'); }}
+                    style={{ background: 'none', border: 'none', color: 'var(--primary-orange)', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
+                  >
+                    {authMode === 'signup' ? 'Have an account? Log in' : 'Need an account? Sign up'}
+                  </button>
+                </div>
 
-            <button
-              className="btn-start-workout"
-              style={{ width: '100%', justifyContent: 'center', padding: '14px' }}
-              onClick={handleFinalizePlan}
-              disabled={loading}
-            >
-              {loading ? 'Creating Your Routine...' : 'Create My Plan 🎉'}
-            </button>
+                {authMode === 'signup' && (
+                  <div className="form-group" style={{ marginBottom: '10px' }}>
+                    <label className="form-label">Your Name</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="e.g. Alex"
+                      value={accountName}
+                      onChange={(e) => setAccountName(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div className="form-group" style={{ marginBottom: '10px' }}>
+                  <label className="form-label">Email</label>
+                  <input
+                    type="email"
+                    className="form-input"
+                    placeholder="you@example.com"
+                    value={accountEmail}
+                    onChange={(e) => setAccountEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: '0' }}>
+                  <label className="form-label">Password</label>
+                  <input
+                    type="password"
+                    className="form-input"
+                    placeholder="At least 6 characters"
+                    value={accountPassword}
+                    onChange={(e) => setAccountPassword(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                type="button"
+                className="btn-slot-alt"
+                style={{ flex: 1 }}
+                onClick={() => { setErrorMsg(''); setStep(3); }}
+              >
+                Back
+              </button>
+              <button
+                className="btn-start-workout"
+                style={{ flex: 2, justifyContent: 'center', padding: '14px' }}
+                onClick={handleFinalizePlan}
+                disabled={loading}
+              >
+                {loading
+                  ? 'Saving Your Routine...'
+                  : !currentUser
+                    ? (authMode === 'signup' ? 'Create Account & Save Plan' : 'Log In & Save Plan')
+                    : 'Update My Plan'}
+              </button>
+            </div>
           </div>
         )}
       </div>
