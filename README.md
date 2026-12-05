@@ -1,135 +1,57 @@
-# High Fit | Deterministic AI Fitness & Nutrition Recommendation Platform
+# HighFit
 
-A production-grade, deterministic fitness architecture and mobile-first workout recommendation web platform. Designed to eliminate AI hallucinations by deriving all workout decisions from deterministic biomechanical rules, lifestyle scoring, validated templates, and a curated 55+ movement database.
-
----
-
-## 🏗️ Architecture & Core Principles
-
-The core AI **never hallucinates or invents exercises or volume out of thin air**. Workout generation follows a strict, non-negotiable decision flow:
-
-```
-User Intake Profile
-  ↓
-Lifestyle & Recovery Scoring (Recovery Capacity, Stress Load, Time Constraints)
-  ↓
-Training Strategy Selection (Frequency, Intensity, Volume Tiers)
-  ↓
-Template Selection (Full Body, Upper/Lower, Push/Pull/Legs)
-  ↓
-Workout Assembly (Biomechanical Movement Slot Matching + Injury Exclusions)
-  ↓
-Sets, Reps & RPE Prescription (Double Progression Framework)
-  ↓
-AI Rationale & Plan Finalization (Contextual biomechanical justification)
-```
-
-### Key Modules
-
-- **`src/engine/lifestyle.js`**: Calculates recovery capacity (0–100 scale), stress loads, and time constraints based on sleep, stress, and schedule.
-- **`src/engine/nutrition.js`**: Calculates BMR via Mifflin-St Jeor equation, TDEE with activity multipliers, safe caloric deficits/surpluses (clamped above BMR), and protein targets (2g/kg).
-- **`src/engine/strategy.js`**: Assigns frequency, intensity, and volume tiers. Enforces safety caps (e.g., capping frequency to 3 days when recovery is low or stress is high).
-- **`src/engine/prescriptions.js`**: Prescribes double progression rep ranges, RPE targets, and rest intervals per slot hierarchy.
-- **`src/planner/assembler.js`**: Assembles multi-day workout routines from movement pattern slots, equipment constraints, and injury exclusions.
-- **`src/data/exercises.js`**: 55+ curated, validated exercises covering all 9 primary movement patterns.
-- **`src/ai/service.js`**: Contextual rationale generator with offline deterministic solver and optional Gemini LLM integration.
-- **`src/db/index.js`**: Resilient data access layer supporting PostgreSQL with automatic zero-friction fallback to local storage.
-- **`client/`**: Modern, mobile-first React frontend with dark aesthetic, metric tracking, custom slot swap drawer, and live workout timer.
+**HighFit** is a personal workout and nutrition web app that builds a realistic training plan around your body, sleep, stress, schedule, equipment, and joints—and helps you track real progress in the gym or at home.
 
 ---
 
-## 🚀 Quick Start
+## What HighFit Does
 
-### 1. Prerequisites
-- Node.js 18+ (tested on Node.js 20+)
-- npm 9+
+### 1. Personalized Assessment (Try First, Save After)
+* **Simple 4-step setup:** Pick your goal (**Build Muscle** or **Lose Fat**), enter your age, weight (`kg` or `lbs`), and height (`cm` or `ft/in`).
+* **Real-life schedule & sleep:** Choose how many hours you sleep (**Under 5 hrs**, **5–7 hrs**, or **7+ hrs**), your stress level, how many days a week you can train, and how long each session can be.
+* **Gym, Home, or Mixed:** Train at a gym, at home, or split your week between both (for example: 2 gym days + 1 home day). Each day only uses the equipment available where you are training.
+* **Joint protection:** Protect up to 8 areas—Lower Back, Shoulders, Knees, Wrists, Neck, Elbows, Hips, and Ankles—so high-strain movements are automatically filtered out.
+* **Clear Plan Summary:** Review your full plan, daily calorie & protein targets, and the plain-English reasoning behind your split *before* creating your account to save it.
 
-### 2. Install Dependencies
+### 2. Custom Routines & Easy Swaps
+* **Day-by-day workout plan:** Clear sets, reps, effort level, rest times, and a short explanation for why each exercise is in your plan.
+* **Swap any exercise:** Don't like a movement? Swap it for another joint-safe exercise that fits that day's equipment (gym or home).
+* **Exercise pictures & form tips:** View Start/Finish reference photos and 3 simple form cues right inside your routine, the Exercise Library, Swap menu, and Live Workout screen.
 
-```bash
-# Install backend dependencies
-npm install
+### 3. Live Workout Timer & Weight Logging
+* **Guided session mode:** Step through each exercise with a rest timer matched to that exercise's prescribed rest time.
+* **Log your actual lifts:** Record the weight and reps for every set. Your previous weights are remembered automatically.
+* **Know when to level up:** When you hit the top of your rep range across all sets, HighFit nudges you to add `+2.5 kg` (or `+5 lbs`) next time.
 
-# Install frontend dependencies
-cd client
-npm install
-cd ..
-```
+### 4. Real Progress & Simple Goals
+* **No guesswork:** Every number on your dashboard comes from workouts you actually finish.
+* **Weekly Mon–Sun chart:** Lights up the exact days you trained this week alongside your total workouts and total weight lifted.
+* **Simple goals:** Track weekly workouts done, check off whether you hit your daily food target (**Yes** / **Close**), and see which exercises are ready for heavier weight.
+* **Helpful notifications:** Daily workout reminders, coach tips, completed workout summaries, and weight level-up alerts.
 
-### 3. Environment Configuration (Optional)
-Copy the example environment file:
-```bash
-cp .env.example .env
-```
-*Note: The platform is fully functional out-of-the-box without any database or API keys thanks to built-in deterministic fallbacks.*
-
-### 4. Running the Application
-
-```bash
-# Start Backend API Server (default: http://localhost:4000)
-npm run dev
-
-# Start Frontend Dev Server (default: http://localhost:5173)
-cd client
-npm run dev
-```
+### 5. Your Account & Settings
+* **Light & Dark Mode:** Switch themes anytime.
+* **Units & Sound:** Pick `kg` or `lbs`, `cm` or `ft/in`, and turn timer chimes on or off—everything stays saved to your account.
+* **Responsive design:** Works cleanly on phones, tablets, and desktop browsers.
 
 ---
 
-## 🧪 Testing & Code Quality
+## Running Locally
 
-The codebase includes an extensive automated test suite covering all mathematical calculations, boundary validations, database fallback logic, and API routes:
+1. **Install dependencies:**
+   ```bash
+   npm install
+   npm install --prefix client
+   ```
 
-```bash
-# Run all automated tests
-npm test
-```
+2. **Start the app** (in two terminals):
+   ```bash
+   # Terminal 1 (Backend)
+   npm run dev
 
-### Test Coverage Highlights
-- **52 unit and integration tests across 13 test suites**:
-  - `nutrition.test.js`: BMR (male/female/unspecified), TDEE, caloric limits, protein ratios.
-  - `lifestyle.test.js`: Recovery baseline calculations, sleep/stress penalties, constraint mapping.
-  - `strategy.test.js`: Recovery and stress frequency capping, volume/intensity assignments.
-  - `prescriptions.test.js`: Double progression rules, RPE slot priority, conditioning intervals.
-  - `assembler.test.js`: Slot assembly, equipment filtering, injury exclusion filters.
-  - `exercises.test.js`: Catalog schema validation, uniqueness, movement pattern coverage.
-  - `db.test.js`: PostgreSQL and fallback local storage transactions.
-  - `app.test.js`: Express endpoints (`/api/v1/analyze`, `/api/v1/exercises`, `/api/health`).
+   # Terminal 2 (Frontend)
+   npm run dev --prefix client
+   ```
+   *(On Windows PowerShell, use `npm.cmd` instead of `npm` if script execution is restricted.)*
 
----
-
-## 📁 Repository Structure
-
-```
-├── client/                     # Mobile-first React/Vite frontend
-│   ├── src/
-│   │   ├── components/         # Reusable UI components & modals
-│   │   ├── pages/              # Tab views (Home, Plan, Discover, Stats, Profile)
-│   │   ├── services/           # Frontend API client
-│   │   └── styles/             # Curated design tokens & CSS theme
-│   ├── index.html
-│   └── vite.config.js
-├── scripts/                    # Verification and integration flow scripts
-│   ├── test_full_flow.js
-│   └── verify_full_system.js
-├── src/                        # Backend Express & Deterministic Engine
-│   ├── ai/                     # Prompt templates & LLM / deterministic service
-│   ├── data/                   # Exercise database (55+ movements)
-│   ├── db/                     # Database connection layer & schema
-│   ├── engine/                 # Core biomechanical & nutrition logic
-│   ├── planner/                # Workout assembly & session templates
-│   ├── routes/                 # Express API routes
-│   ├── app.js                  # Express app setup & middleware
-│   └── server.js               # Entry point
-├── tests/                      # Automated test suite (52 tests)
-├── .env.example                # Configuration template
-├── .gitignore                  # Production gitignore configuration
-├── context.md                  # Biomechanical & System Specification
-├── package.json
-└── README.md
-```
-
----
-
-## 🛡️ License
-MIT
+3. Open **http://localhost:5173** in your browser.
