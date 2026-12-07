@@ -47,30 +47,30 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
 
-  // Input states in both units
-  const initialKg = initialData?.weightKg || 70;
-  const initialCm = initialData?.heightCm || 175;
-  const initialFtIn = cmToFtIn(initialCm);
+  // Input states in both units (blank for fresh users, pre-filled when editing an existing profile)
+  const hasInitialKg = initialData?.weightKg !== undefined && initialData?.weightKg !== null && initialData?.weightKg !== '';
+  const hasInitialCm = initialData?.heightCm !== undefined && initialData?.heightCm !== null && initialData?.heightCm !== '';
+  const initialFtIn = hasInitialCm ? cmToFtIn(Number(initialData.heightCm)) : { ft: '', inch: '' };
 
-  const [weightKg, setWeightKg] = useState(initialKg);
-  const [weightLbs, setWeightLbs] = useState(Math.round(initialKg * 2.20462));
+  const [weightKg, setWeightKg] = useState(hasInitialKg ? Number(initialData.weightKg) : '');
+  const [weightLbs, setWeightLbs] = useState(hasInitialKg ? Math.round(Number(initialData.weightKg) * 2.20462) : '');
 
-  const [heightCm, setHeightCm] = useState(initialCm);
+  const [heightCm, setHeightCm] = useState(hasInitialCm ? Number(initialData.heightCm) : '');
   const [heightFeet, setHeightFeet] = useState(initialFtIn.ft);
   const [heightInches, setHeightInches] = useState(initialFtIn.inch);
 
-  const normalizeLevel = (v) => (v === 'Mid' ? 'Med' : (v || 'Med'));
+  const normalizeLevel = (v) => (v === 'Mid' ? 'Med' : (v || ''));
 
   const [formData, setFormData] = useState({
-    age: initialData?.age || 28,
-    gender: initialData?.gender || 'Male',
-    goal: initialData?.goal || 'MuscleGain',
+    age: initialData?.age ?? '',
+    gender: initialData?.gender || '',
+    goal: initialData?.goal || '',
     focusAreas: Array.isArray(initialData?.focusAreas) ? initialData.focusAreas.slice(0, 2) : [],
     sleepQuality: normalizeLevel(initialData?.sleepQuality),
     stressLevel: normalizeLevel(initialData?.stressLevel),
-    timeAvailable: initialData?.timeAvailable || 45,
-    daysAvailable: initialData?.daysAvailable || 3,
-    trainingLocation: initialData?.trainingLocation || 'gym', // 'gym' | 'home' | 'mixed'
+    timeAvailable: initialData?.timeAvailable ?? '',
+    daysAvailable: initialData?.daysAvailable ?? '',
+    trainingLocation: initialData?.trainingLocation || '', // 'gym' | 'home' | 'mixed'
     gymDaysPerWeek: initialData?.gymDaysPerWeek || 2,
     homeEquipment: initialData?.homeEquipment || HOME_DEFAULTS,
     equipment_access: initialData?.equipment_access || GYM_DEFAULTS,
@@ -91,44 +91,77 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
 
   // Weight conversion handlers
   const handleWeightKgChange = (val) => {
+    if (val === '') {
+      setWeightKg('');
+      setWeightLbs('');
+      return;
+    }
     const num = Number(val);
-    setWeightKg(num);
-    setWeightLbs(Math.round(num * 2.20462));
+    setWeightKg(val);
+    setWeightLbs(Number.isFinite(num) ? Math.round(num * 2.20462) : '');
   };
 
   const handleWeightLbsChange = (val) => {
+    if (val === '') {
+      setWeightLbs('');
+      setWeightKg('');
+      return;
+    }
     const num = Number(val);
-    setWeightLbs(num);
-    setWeightKg(Math.round((num / 2.20462) * 10) / 10);
+    setWeightLbs(val);
+    setWeightKg(Number.isFinite(num) ? Math.round((num / 2.20462) * 10) / 10 : '');
   };
 
   // Height conversion handlers
   const handleHeightCmChange = (val) => {
+    if (val === '') {
+      setHeightCm('');
+      setHeightFeet('');
+      setHeightInches('');
+      return;
+    }
     const num = Number(val);
-    setHeightCm(num);
-    const { ft, inch } = cmToFtIn(num);
-    setHeightFeet(ft);
-    setHeightInches(inch);
+    setHeightCm(val);
+    if (Number.isFinite(num)) {
+      const { ft, inch } = cmToFtIn(num);
+      setHeightFeet(ft);
+      setHeightInches(inch);
+    }
   };
 
   const handleHeightFtInChange = (ft, inch) => {
+    setHeightFeet(ft);
+    setHeightInches(inch);
+    if (ft === '' && inch === '') {
+      setHeightCm('');
+      return;
+    }
     const f = Number(ft) || 0;
     const i = Number(inch) || 0;
-    setHeightFeet(f);
-    setHeightInches(i);
     setHeightCm(Math.round(f * 30.48 + i * 2.54));
   };
 
   const validateStep1 = () => {
-    if (!Number.isFinite(formData.age) || formData.age < 18 || formData.age > 65) {
+    if (!formData.goal) {
+      setErrorMsg('Please select your main fitness goal.');
+      return false;
+    }
+    const ageNum = formData.age === '' ? NaN : Number(formData.age);
+    if (!Number.isFinite(ageNum) || ageNum < 18 || ageNum > 65) {
       setErrorMsg('Please enter an age between 18 and 65.');
       return false;
     }
-    if (!Number.isFinite(weightKg) || weightKg < 30 || weightKg > 300) {
+    if (!formData.gender) {
+      setErrorMsg('Please select your gender.');
+      return false;
+    }
+    const weightNum = weightKg === '' ? NaN : Number(weightKg);
+    if (!Number.isFinite(weightNum) || weightNum < 30 || weightNum > 300) {
       setErrorMsg('Please enter a valid weight (30–300 kg / 66–660 lbs).');
       return false;
     }
-    if (!Number.isFinite(heightCm) || heightCm < 100 || heightCm > 250) {
+    const heightNum = heightCm === '' ? NaN : Number(heightCm);
+    if (!Number.isFinite(heightNum) || heightNum < 100 || heightNum > 250) {
       setErrorMsg('Please enter a valid height (100–250 cm / 3\'4"–8\'2").');
       return false;
     }
@@ -137,12 +170,31 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
   };
 
   const validateStep2 = () => {
-    if (!Number.isFinite(formData.timeAvailable) || formData.timeAvailable < 15 || formData.timeAvailable > 240) {
-      setErrorMsg('Workout time must be between 15 and 240 minutes.');
+    if (!formData.sleepQuality) {
+      setErrorMsg('Please select how many hours you typically sleep per night.');
       return false;
     }
-    if (!Number.isFinite(formData.daysAvailable) || formData.daysAvailable < 2 || formData.daysAvailable > 6) {
-      setErrorMsg('Days per week must be between 2 and 6.');
+    if (!formData.stressLevel) {
+      setErrorMsg('Please select your current stress level.');
+      return false;
+    }
+    const timeNum = formData.timeAvailable === '' ? NaN : Number(formData.timeAvailable);
+    if (!Number.isFinite(timeNum) || timeNum < 15 || timeNum > 240) {
+      setErrorMsg('Please enter a workout duration between 15 and 240 minutes.');
+      return false;
+    }
+    const daysNum = formData.daysAvailable === '' ? NaN : Number(formData.daysAvailable);
+    if (!Number.isFinite(daysNum) || daysNum < 2 || daysNum > 6) {
+      setErrorMsg('Please enter days per week between 2 and 6.');
+      return false;
+    }
+    setErrorMsg('');
+    return true;
+  };
+
+  const validateStep3 = () => {
+    if (!formData.trainingLocation) {
+      setErrorMsg('Please select where you will train.');
       return false;
     }
     setErrorMsg('');
@@ -156,7 +208,8 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
       const homeGear = formData.homeEquipment?.length > 0 ? formData.homeEquipment : HOME_DEFAULTS;
       setFormData({ ...formData, trainingLocation: 'home', homeEquipment: homeGear, equipment_access: homeGear });
     } else {
-      const maxGymDays = Math.max(1, (formData.daysAvailable || 3) - 1);
+      const totalDays = Number(formData.daysAvailable) || 3;
+      const maxGymDays = Math.max(1, totalDays - 1);
       const gymDays = Math.min(formData.gymDaysPerWeek || 2, maxGymDays);
       setFormData({
         ...formData,
@@ -205,18 +258,23 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
 
   const buildApiPayload = () => ({
     ...formData,
-    weightKg,
-    heightCm,
+    age: Number(formData.age),
+    timeAvailable: Number(formData.timeAvailable),
+    daysAvailable: Number(formData.daysAvailable),
+    weightKg: Number(weightKg),
+    heightCm: Number(heightCm),
     weightUnit,
     heightUnit,
+    trainingLocation: formData.trainingLocation || 'gym',
     gymEquipment: formData.trainingLocation === 'gym' ? formData.equipment_access : GYM_DEFAULTS,
     homeEquipment: formData.homeEquipment?.length > 0 ? formData.homeEquipment : ['Bodyweight'],
-    sleepQuality: normalizeLevel(formData.sleepQuality),
-    stressLevel: normalizeLevel(formData.stressLevel),
+    sleepQuality: normalizeLevel(formData.sleepQuality) || 'Med',
+    stressLevel: normalizeLevel(formData.stressLevel) || 'Med',
   });
 
   // Step 3 -> 4: Run /api/v1/analyze to review plain-English plan summary
   const handleProceedToReview = async () => {
+    if (!validateStep3()) return;
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setErrorMsg('');
@@ -331,7 +389,7 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
   };
 
   const summary = analyzedResults?.summary || analyzedResults?.simulation?.summary;
-  const maxGymDaysChoice = Math.max(1, (formData.daysAvailable || 3) - 1);
+  const maxGymDaysChoice = Math.max(1, (Number(formData.daysAvailable) || 3) - 1);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -418,8 +476,9 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
                 <input
                   type="number"
                   className="form-input"
+                  placeholder="e.g. 25"
                   value={formData.age}
-                  onChange={(e) => setFormData({ ...formData, age: Number(e.target.value) })}
+                  onChange={(e) => setFormData({ ...formData, age: e.target.value })}
                 />
               </div>
               <div className="form-group">
@@ -429,6 +488,7 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
                   value={formData.gender}
                   onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
                 >
+                  <option value="" disabled>Select gender</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                   <option value="Unspecified">Prefer not to say</option>
@@ -615,8 +675,9 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
                 <input
                   type="number"
                   className="form-input"
+                  placeholder="e.g. 45"
                   value={formData.timeAvailable}
-                  onChange={(e) => setFormData({ ...formData, timeAvailable: Number(e.target.value) })}
+                  onChange={(e) => setFormData({ ...formData, timeAvailable: e.target.value })}
                 />
               </div>
               <div className="form-group">
@@ -626,8 +687,9 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
                   min="2"
                   max="6"
                   className="form-input"
+                  placeholder="e.g. 4"
                   value={formData.daysAvailable}
-                  onChange={(e) => setFormData({ ...formData, daysAvailable: Number(e.target.value) })}
+                  onChange={(e) => setFormData({ ...formData, daysAvailable: e.target.value })}
                 />
               </div>
             </div>
@@ -713,31 +775,33 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
               </div>
             )}
 
-            <div className="form-group">
-              <label className="form-label">
-                {formData.trainingLocation === 'mixed'
-                  ? 'Equipment available for your Home days:'
-                  : formData.trainingLocation === 'home'
-                    ? 'What equipment do you have at home?'
-                    : 'Gym equipment available (adjust if needed):'}
-              </label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                {equipmentOptions.map((eq) => {
-                  const targetField = formData.trainingLocation === 'gym' ? 'equipment_access' : 'homeEquipment';
-                  const active = (formData[targetField] || []).includes(eq);
-                  return (
-                    <button
-                      key={eq}
-                      type="button"
-                      className={`pill-item ${active ? 'active' : ''}`}
-                      onClick={() => handleEquipmentToggle(eq, targetField)}
-                    >
-                      {active ? '✓ ' : '+ '} {eq}
-                    </button>
-                  );
-                })}
+            {formData.trainingLocation && (
+              <div className="form-group">
+                <label className="form-label">
+                  {formData.trainingLocation === 'mixed'
+                    ? 'Equipment available for your Home days:'
+                    : formData.trainingLocation === 'home'
+                      ? 'What equipment do you have at home?'
+                      : 'Gym equipment available (adjust if needed):'}
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {equipmentOptions.map((eq) => {
+                    const targetField = formData.trainingLocation === 'gym' ? 'equipment_access' : 'homeEquipment';
+                    const active = (formData[targetField] || []).includes(eq);
+                    return (
+                      <button
+                        key={eq}
+                        type="button"
+                        className={`pill-item ${active ? 'active' : ''}`}
+                        onClick={() => handleEquipmentToggle(eq, targetField)}
+                      >
+                        {active ? '✓ ' : '+ '} {eq}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="form-group" style={{ marginTop: '14px' }}>
               <label className="form-label">Any areas to protect? (Optional)</label>
