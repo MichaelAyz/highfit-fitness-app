@@ -9,10 +9,22 @@ export default function SlotCard({ slot, index, onOpenAlternatives }) {
   return (
     <div className="slot-card" style={{ borderColor: isCompleted ? '#10E57A' : 'var(--border-light)' }}>
       <div className="slot-card-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
           <span className="slot-pattern-badge">
             {slot.pattern.replace('_', ' ')}
           </span>
+          {slot.focus_target && (
+            <span style={{
+              fontSize: '10px',
+              fontWeight: '700',
+              padding: '2px 7px',
+              borderRadius: '9999px',
+              background: 'var(--accent-purple-light)',
+              color: 'var(--accent-purple)'
+            }}>
+              Focus Pick
+            </span>
+          )}
           <span className="slot-priority-badge">
             Slot {index + 1} · {slot.priority || 'Primary'}
           </span>

@@ -85,3 +85,43 @@ test('validatePlanResponse enforces canonical day/pattern and sanitizes non-stri
   assert.strictEqual(llmPayload.days[0].slots[0].pattern, 'Squat');
   assert.strictEqual(typeof llmPayload.days[0].slots[0].reason, 'string');
 });
+
+test('generateDeterministicPlan automatically blends bodyweight staples into gym days without repeating exercises', () => {
+  const sim = {
+    user_summary: {
+      goal: 'MuscleGain',
+      focus_areas: ['bigger_arms'],
+      lifestyle_scores: { recovery_capacity: 85, time_constraint: 'Moderate' }
+    },
+    days: [
+      {
+        day: 'Day 1 - Upper',
+        equipment_context: { location: 'gym', allowed_equipment: ['Barbell', 'Dumbbell', 'Bodyweight'] },
+        slots: [
+          {
+            pattern: 'Push_Horizontal',
+            priority: 'Primary',
+            prescription: { sets: '3', reps: '8-10', rpe: 'RPE 8' },
+            valid_options: [
+              { id: 'push_h_bench_barbell', name: 'Barbell Bench', equipment: ['Barbell'], difficulty: 'Intermediate', fatigue_cost: 'High', muscles_primary: ['Chest'], focus_tags: ['bigger_chest'] }
+            ]
+          },
+          {
+            pattern: 'Push_Horizontal',
+            priority: 'Accessory',
+            focus_target: 'bigger_arms',
+            prescription: { sets: '3', reps: '10-12', rpe: 'RPE 8' },
+            valid_options: [
+              { id: 'push_h_dips_parallel_bodyweight', name: 'Parallel Bar Dips', equipment: ['Bodyweight'], difficulty: 'Intermediate', fatigue_cost: 'Medium', muscles_primary: ['Triceps'], focus_tags: ['bigger_arms'] },
+              { id: 'arm_tricep_pushdown_cable', name: 'Cable Tricep Pushdown', equipment: ['Cable'], difficulty: 'Beginner', fatigue_cost: 'Low', muscles_primary: ['Triceps'], focus_tags: ['bigger_arms'] }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  const plan = generateDeterministicPlan(sim);
+  assert.strictEqual(plan.days[0].slots[1].selected_exercise_id, 'push_h_dips_parallel_bodyweight');
+  assert.ok(plan.days[0].slots[1].reason.includes('Bigger Arms'));
+});

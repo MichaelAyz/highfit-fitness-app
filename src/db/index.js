@@ -13,7 +13,9 @@ import crypto from 'crypto';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const LOCAL_DB_PATH = path.join(__dirname, 'local_db.json');
+const LOCAL_DB_PATH = process.env.VERCEL
+  ? '/tmp/highfit_local_db.json'
+  : path.join(__dirname, 'local_db.json');
 
 export const DEFAULT_USER_SETTINGS = Object.freeze({
   theme: 'light',
@@ -54,9 +56,13 @@ let schemaInitialized = false;
 
 if (process.env.DATABASE_URL) {
   try {
+    const isLocalPg =
+      process.env.DATABASE_URL.includes('localhost') ||
+      process.env.DATABASE_URL.includes('127.0.0.1');
     pgPool = new pg.Pool({
       connectionString: process.env.DATABASE_URL,
-      connectionTimeoutMillis: 2000,
+      connectionTimeoutMillis: 10000,
+      ...(isLocalPg ? {} : { ssl: { rejectUnauthorized: false } })
     });
     usePostgres = null;
   } catch (e) {
@@ -228,6 +234,21 @@ export async function query(text, params = []) {
     return { rows, rowCount: rows.length };
   }
 
+  // UPDATE plans SET structure_json = $1 WHERE user_id = $2 AND active = TRUE
+  if (/^UPDATE plans SET structure_json\s*=\s*\$1/i.test(trimmed)) {
+    const structure_json = typeof params[0] === 'object' ? JSON.stringify(params[0]) : params[0];
+    const user_id = params[1];
+    const updated = [];
+    for (const p of localStore.plans) {
+      if (p.user_id === user_id && p.active) {
+        p.structure_json = structure_json;
+        updated.push({ id: p.id });
+      }
+    }
+    if (updated.length > 0) saveLocalDb(localStore);
+    return { rows: updated, rowCount: updated.length };
+  }
+
   // UPDATE plans SET active = FALSE WHERE user_id = $1
   if (/^UPDATE plans SET active\s*=\s*FALSE/i.test(trimmed)) {
     let changed = 0;
@@ -265,15 +286,25 @@ export async function query(text, params = []) {
 
   // SELECT ... FROM plans
   if (/FROM plans/i.test(trimmed)) {
-    if (/COUNT\(\*\)/i.test(trimmed)) {
-      return { rows: [{ count: String(localStore.plans.length) }], rowCount: 1 };
-    }
     let rows = localStore.plans;
     if (/WHERE\s+user_id\s*=\s*\$1/i.test(trimmed) && params[0]) {
       rows = rows.filter(p => p.user_id === params[0]);
     }
+    if (/generation_source\s*=\s*'ai'/i.test(trimmed)) {
+      rows = rows.filter(p => p.generation_source === 'ai');
+    }
+    const createdParamMatch = trimmed.match(/created_at\s*>=\s*\$(\d+)/i);
+    if (createdParamMatch) {
+      const sinceIso = params[Number(createdParamMatch[1]) - 1];
+      if (sinceIso) {
+        rows = rows.filter(p => (p.created_at || '') >= sinceIso);
+      }
+    }
     if (/AND\s+active\s*=\s*TRUE/i.test(trimmed)) {
       rows = rows.filter(p => p.active === true);
+    }
+    if (/COUNT\(\*\)/i.test(trimmed)) {
+      return { rows: [{ count: String(rows.length) }], rowCount: 1 };
     }
     const sorted = [...rows].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
     if (/LIMIT\s+1/i.test(trimmed)) {

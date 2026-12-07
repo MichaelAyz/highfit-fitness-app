@@ -86,6 +86,38 @@ export const INJURY_OPTIONS = Object.freeze([
   Object.freeze({ id: 'ankle_instability', label: 'Ankle Instability' }),
 ]);
 
+/**
+ * Specialized focus goals (users may pick up to 2; empty = Balanced Full Body).
+ */
+export const FOCUS_GOALS = Object.freeze([
+  Object.freeze({ id: 'balanced', label: 'Balanced Full Body', short: 'Balanced', description: 'Even development across your entire body.' }),
+  Object.freeze({ id: 'bigger_arms', label: 'Bigger Arms', short: 'Arms', description: 'Extra bicep & tricep focus (dips, curls, chin-ups, diamond push-ups).' }),
+  Object.freeze({ id: 'wider_back', label: 'Wider Back', short: 'Back', description: 'Prioritizes pull-ups, lat pulldowns, and rowing volume.' }),
+  Object.freeze({ id: 'bigger_chest', label: 'Bigger Chest & Shoulders', short: 'Chest & Shoulders', description: 'Prioritizes pressing, dips, push-ups, and lateral delts.' }),
+  Object.freeze({ id: 'stronger_legs', label: 'Stronger Legs & Glutes', short: 'Legs & Glutes', description: 'Extra lower-body squat, hinge, lunge, and glute bridge work.' }),
+  Object.freeze({ id: 'less_belly_fat', label: 'Less Belly Fat & Toned Core', short: 'Core & Fat Burn', description: 'Pairs steady nutrition with high-output compounds and core/conditioning finishers.' }),
+]);
+
+const VALID_SPECIALIZED_FOCUS_IDS = new Set(
+  FOCUS_GOALS.filter((f) => f.id !== 'balanced').map((f) => f.id)
+);
+
+/**
+ * Normalizes user-selected specialized focus goals (at most 2 unique valid IDs).
+ */
+export function normalizeFocusAreas(input) {
+  if (!input) return [];
+  const rawList = Array.isArray(input) ? input : [input];
+  const unique = [];
+  for (const item of rawList) {
+    if (typeof item === 'string' && VALID_SPECIALIZED_FOCUS_IDS.has(item) && !unique.includes(item)) {
+      unique.push(item);
+      if (unique.length === 2) break;
+    }
+  }
+  return unique;
+}
+
 export const TIME_CONSTRAINT = Object.freeze({
   SEVERE: 'Severe',
   MODERATE: 'Moderate',

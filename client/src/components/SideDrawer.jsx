@@ -118,14 +118,12 @@ export default function SideDrawer({ isOpen, onClose, activeTab, setActiveTab, o
                 borderColor: '#FFCDD2'
               }}
               onClick={() => {
-                if (confirm('Start completely fresh as a new user? This will reset your current plan.')) {
-                  onClose();
-                  onResetToFreshUser();
-                }
+                onClose();
+                onResetToFreshUser();
               }}
             >
               <RotateCcw size={14} />
-              <span>Reset to Fresh User</span>
+              <span>Start Fresh / New Account</span>
             </button>
           </div>
         </div>

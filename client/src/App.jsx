@@ -12,6 +12,7 @@ import LiveTimerModal from './components/LiveTimerModal.jsx';
 import OnboardingModal from './components/OnboardingModal.jsx';
 import AlternativesModal from './components/AlternativesModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
+import ResetConfirmModal from './components/ResetConfirmModal.jsx';
 import {
   fallbackUserData,
   fallbackSimulation,
@@ -78,6 +79,25 @@ export default function App() {
     return localStorage.getItem('highfit_has_onboarded') === 'true';
   });
 
+  // Per-tab entry gate: resets automatically when the browser tab is closed
+  // so reopening the app offers "Continue as <Name>" or "Log in Afresh"
+  const [enteredApp, setEnteredApp] = useState(() => {
+    try {
+      return sessionStorage.getItem('highfit_tab_entered') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const enterAppInTab = () => {
+    setEnteredApp(true);
+    try {
+      sessionStorage.setItem('highfit_tab_entered', 'true');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   // User domain state
   const [userData, setUserData] = useState(() => readStorage('highfit_user_data', fallbackUserData));
   const [lifestyleScores, setLifestyleScores] = useState(() => readStorage('highfit_lifestyle', fallbackSimulation.lifestyle_scores));
@@ -91,6 +111,7 @@ export default function App() {
   // Modals
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
   const [showLiveWorkout, setShowLiveWorkout] = useState(false);
   const [activeWorkoutForSession, setActiveWorkoutForSession] = useState(null);
   const [slotForAlternatives, setSlotForAlternatives] = useState(null);
@@ -129,6 +150,12 @@ export default function App() {
     setCurrentUser(null);
     setSettings(DEFAULT_SETTINGS);
     setHasCompletedOnboarding(false);
+    setEnteredApp(false);
+    try {
+      sessionStorage.removeItem('highfit_tab_entered');
+    } catch {
+      // ignore
+    }
     setUserData(fallbackUserData);
     setLifestyleScores(fallbackSimulation.lifestyle_scores);
     setTrainingStrategy(fallbackSimulation.training_strategy);
@@ -350,8 +377,16 @@ export default function App() {
 
     setHasCompletedOnboarding(true);
     localStorage.setItem('highfit_has_onboarded', 'true');
+    enterAppInTab();
     setActiveTab('plan');
   };
+
+  const handleSwitchAccountFromWelcome = async () => {
+    await handleResetToFreshUser();
+    setShowLoginModal(true);
+  };
+
+  const isInsideApp = hasCompletedOnboarding && enteredApp;
 
   const handleResetToFreshUser = async () => {
     try {
@@ -381,103 +416,107 @@ export default function App() {
   return (
     <div className="app-viewport">
       <div className="mobile-frame">
-        {/* Sticky Header */}
-        <Header
-          onOpenMenu={() => setIsMenuOpen(true)}
-          onOpenProfile={() => setActiveTab('profile')}
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          showDesktopNav={hasCompletedOnboarding}
-          userName={currentUser?.name || ''}
-          notifications={notifications}
-          onMarkAllRead={handleMarkAllNotificationsRead}
-          onClearNotifications={handleClearNotifications}
-        />
-
-        {/* Slide-out Side Drawer */}
-        <SideDrawer
-          isOpen={isMenuOpen}
-          onClose={() => setIsMenuOpen(false)}
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          onOpenOnboarding={() => setShowOnboarding(true)}
-          onResetToFreshUser={handleResetToFreshUser}
-        />
-
-        {/* Scrollable Screen Content */}
-        <main className="screen-scroll-container">
-          {!hasCompletedOnboarding ? (
-            <FreshWelcomeView
-              onStartAssessment={() => setShowOnboarding(true)}
-              onOpenLogin={() => setShowLoginModal(true)}
+        {/* Only render app header, side drawer, and navigation AFTER entering the app */}
+        {isInsideApp && (
+          <>
+            <Header
+              onOpenMenu={() => setIsMenuOpen(true)}
+              onOpenProfile={() => setActiveTab('profile')}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              showDesktopNav={isInsideApp}
+              userName={currentUser?.name || ''}
+              notifications={notifications}
+              onMarkAllRead={handleMarkAllNotificationsRead}
+              onClearNotifications={handleClearNotifications}
             />
-          ) : (
-            <>
-              {activeTab === 'home' && (
-                <HomeTab
-                  currentUser={currentUser}
-                  settings={settings}
-                  userData={userData}
-                  lifestyleScores={lifestyleScores}
-                  nutrition={nutrition}
-                  trainingStrategy={trainingStrategy}
-                  currentWorkout={plan?.days?.[0]}
-                  activities={activities}
-                  onStartWorkout={() => handleStartWorkout(plan?.days?.[0])}
-                  onSelectCollection={() => setActiveTab('discover')}
-                />
-              )}
 
-              {activeTab === 'plan' && (
-                <PlanTab
-                  plan={plan}
-                  onStartWorkout={handleStartWorkout}
-                  onOpenAlternatives={handleOpenAlternatives}
-                  onOpenOnboarding={() => setShowOnboarding(true)}
-                />
-              )}
+            <SideDrawer
+              isOpen={isMenuOpen}
+              onClose={() => setIsMenuOpen(false)}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              onOpenOnboarding={() => setShowOnboarding(true)}
+              onResetToFreshUser={() => setShowResetModal(true)}
+            />
+          </>
+        )}
 
-              {activeTab === 'stats' && (
-                <StatsTab
-                  currentUser={currentUser}
-                  userData={userData}
-                  settings={settings}
-                  trainingStrategy={trainingStrategy}
-                  nutrition={nutrition}
-                  activities={activities}
-                />
-              )}
+        {/* Full-bleed Welcome Hero (fresh visitor OR returning user opening a new tab) */}
+        {!isInsideApp ? (
+          <FreshWelcomeView
+            returningUser={hasCompletedOnboarding && currentUser ? currentUser : null}
+            onContinueSession={enterAppInTab}
+            onSwitchAccount={handleSwitchAccountFromWelcome}
+            onStartAssessment={() => setShowOnboarding(true)}
+            onOpenLogin={() => setShowLoginModal(true)}
+          />
+        ) : (
+          <main className="screen-scroll-container">
+            {activeTab === 'home' && (
+              <HomeTab
+                currentUser={currentUser}
+                settings={settings}
+                userData={userData}
+                lifestyleScores={lifestyleScores}
+                nutrition={nutrition}
+                trainingStrategy={trainingStrategy}
+                currentWorkout={plan?.days?.[0]}
+                activities={activities}
+                onStartWorkout={() => handleStartWorkout(plan?.days?.[0])}
+                onSelectCollection={() => setActiveTab('discover')}
+              />
+            )}
 
-              {activeTab === 'discover' && (
-                <DiscoverTab
-                  exercises={allExercises}
-                  searchQuery={searchQuery}
-                  setSearchQuery={setSearchQuery}
-                />
-              )}
+            {activeTab === 'plan' && (
+              <PlanTab
+                plan={plan}
+                onStartWorkout={handleStartWorkout}
+                onOpenAlternatives={handleOpenAlternatives}
+                onOpenOnboarding={() => setShowOnboarding(true)}
+              />
+            )}
 
-              {activeTab === 'profile' && (
-                <ProfileTab
-                  currentUser={currentUser}
-                  settings={settings}
-                  userData={userData}
-                  lifestyleScores={lifestyleScores}
-                  nutrition={nutrition}
-                  trainingStrategy={trainingStrategy}
-                  plan={plan}
-                  activities={activities}
-                  onUpdateSettings={handleUpdateSettings}
-                  onOpenOnboarding={() => setShowOnboarding(true)}
-                  onLogout={handleResetToFreshUser}
-                  onResetToFreshUser={handleResetToFreshUser}
-                />
-              )}
-            </>
-          )}
-        </main>
+            {activeTab === 'stats' && (
+              <StatsTab
+                currentUser={currentUser}
+                userData={userData}
+                settings={settings}
+                trainingStrategy={trainingStrategy}
+                nutrition={nutrition}
+                activities={activities}
+              />
+            )}
+
+            {activeTab === 'discover' && (
+              <DiscoverTab
+                exercises={allExercises}
+                searchQuery={searchQuery}
+                setSearchQuery={setSearchQuery}
+              />
+            )}
+
+            {activeTab === 'profile' && (
+              <ProfileTab
+                currentUser={currentUser}
+                settings={settings}
+                userData={userData}
+                lifestyleScores={lifestyleScores}
+                nutrition={nutrition}
+                trainingStrategy={trainingStrategy}
+                plan={plan}
+                activities={activities}
+                onUpdateSettings={handleUpdateSettings}
+                onOpenOnboarding={() => setShowOnboarding(true)}
+                onLogout={handleResetToFreshUser}
+                onResetToFreshUser={() => setShowResetModal(true)}
+              />
+            )}
+          </main>
+        )}
 
         {/* Fixed Mobile Bottom Navigation Dock (4 tabs) */}
-        {hasCompletedOnboarding && (
+        {isInsideApp && (
           <BottomNav
             activeTab={activeTab}
             setActiveTab={setActiveTab}
@@ -513,11 +552,21 @@ export default function App() {
             onClose={() => setShowLoginModal(false)}
             onLoginSuccess={(account) => {
               applyHydratedAccount(account);
-              if (!account.activePlan?.days?.length) {
+              if (account.activePlan?.days?.length > 0) {
+                enterAppInTab();
+              } else {
                 setShowOnboarding(true);
               }
             }}
             onStartAssessment={() => setShowOnboarding(true)}
+          />
+        )}
+
+        {/* Friendly Start Fresh Confirmation Modal */}
+        {showResetModal && (
+          <ResetConfirmModal
+            onConfirm={handleResetToFreshUser}
+            onClose={() => setShowResetModal(false)}
           />
         )}
 

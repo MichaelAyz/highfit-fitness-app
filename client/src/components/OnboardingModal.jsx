@@ -22,6 +22,15 @@ const INJURY_OPTIONS = [
   { id: 'ankle_instability', label: 'Ankle Instability' }
 ];
 
+const FOCUS_OPTIONS = [
+  { id: 'balanced', label: 'Balanced Full Body' },
+  { id: 'bigger_arms', label: 'Bigger Arms' },
+  { id: 'wider_back', label: 'Wider Back' },
+  { id: 'bigger_chest', label: 'Bigger Chest & Shoulders' },
+  { id: 'stronger_legs', label: 'Stronger Legs & Glutes' },
+  { id: 'less_belly_fat', label: 'Less Belly Fat & Toned Core' }
+];
+
 function cmToFtIn(cm) {
   const totalIn = Math.max(0, Math.round(cm / 2.54));
   return { ft: Math.floor(totalIn / 12), inch: totalIn % 12 };
@@ -56,6 +65,7 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
     age: initialData?.age || 28,
     gender: initialData?.gender || 'Male',
     goal: initialData?.goal || 'MuscleGain',
+    focusAreas: Array.isArray(initialData?.focusAreas) ? initialData.focusAreas.slice(0, 2) : [],
     sleepQuality: normalizeLevel(initialData?.sleepQuality),
     stressLevel: normalizeLevel(initialData?.stressLevel),
     timeAvailable: initialData?.timeAvailable || 45,
@@ -165,6 +175,22 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
       setFormData({ ...formData, homeEquipment: safeNext, equipment_access: safeNext });
     } else {
       setFormData({ ...formData, [targetField]: safeNext });
+    }
+  };
+
+  const handleFocusToggle = (focusId) => {
+    if (focusId === 'balanced') {
+      setFormData({ ...formData, focusAreas: [] });
+      return;
+    }
+    const list = formData.focusAreas || [];
+    if (list.includes(focusId)) {
+      setFormData({ ...formData, focusAreas: list.filter((f) => f !== focusId) });
+    } else if (list.length < 2) {
+      setFormData({ ...formData, focusAreas: [...list, focusId] });
+    } else {
+      // Keep max 2 focuses by replacing the earliest selection smoothly
+      setFormData({ ...formData, focusAreas: [list[1], focusId] });
     }
   };
 
@@ -355,6 +381,34 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
                     {g === 'MuscleGain' ? 'Build Muscle (+250 kcal)' : 'Lose Fat (Safe Deficit)'}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* SPECIALIZED FOCUS GOALS (Optional, up to 2) */}
+            <div className="form-group">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <label className="form-label" style={{ margin: 0 }}>Specialize your focus (Optional, up to 2)</label>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '600' }}>
+                  {(formData.focusAreas || []).length}/2 selected
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {FOCUS_OPTIONS.map((f) => {
+                  const active = f.id === 'balanced'
+                    ? (formData.focusAreas || []).length === 0
+                    : (formData.focusAreas || []).includes(f.id);
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`pill-item ${active ? 'active' : ''}`}
+                      style={{ fontSize: '12px', padding: '6px 11px' }}
+                      onClick={() => handleFocusToggle(f.id)}
+                    >
+                      {active && f.id !== 'balanced' ? '✓ ' : ''}{f.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -792,6 +846,9 @@ export default function OnboardingModal({ initialData, currentUser, settings, on
 
               {summary && (
                 <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                  {summary.focus_summary && (
+                    <div><strong style={{ color: 'var(--text-main)' }}>Focus:</strong> {summary.focus_summary}</div>
+                  )}
                   <div><strong style={{ color: 'var(--text-main)' }}>Setup:</strong> {summary.location_summary}</div>
                   <div><strong style={{ color: 'var(--text-main)' }}>Food Guide:</strong> {summary.nutrition_summary}</div>
                   <div><strong style={{ color: 'var(--text-main)' }}>Joint Safety:</strong> {summary.safety_summary}</div>

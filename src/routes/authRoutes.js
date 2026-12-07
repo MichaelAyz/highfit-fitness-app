@@ -13,8 +13,14 @@ import {
   clearSessionCookie,
   requireAuth
 } from '../auth/index.js';
+import { createIpRateLimiter } from '../middleware/rateLimit.js';
 
 const router = Router();
+const authBurstLimiter = createIpRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: 'Too many signup or login attempts from this device. Please wait 15 minutes and try again.'
+});
 
 function safeJsonParse(raw, fallback) {
   if (!raw) return fallback;
@@ -87,7 +93,7 @@ async function hydrateUserAccount(userRow) {
 /**
  * POST /api/v1/auth/signup
  */
-router.post('/auth/signup', async (req, res, next) => {
+router.post('/auth/signup', authBurstLimiter, async (req, res, next) => {
   try {
     const name = String(req.body?.name || '').trim();
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -132,7 +138,7 @@ router.post('/auth/signup', async (req, res, next) => {
 /**
  * POST /api/v1/auth/login
  */
-router.post('/auth/login', async (req, res, next) => {
+router.post('/auth/login', authBurstLimiter, async (req, res, next) => {
   try {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = String(req.body?.password || '');

@@ -5,45 +5,82 @@
  */
 
 import { buildSystemPrompt } from './prompts.js';
+import { FOCUS_GOALS } from '../engine/types.js';
+
+const FOCUS_LABEL_MAP = Object.fromEntries(FOCUS_GOALS.map((f) => [f.id, f.label]));
 
 /**
  * Intelligent deterministic fallback selector when LLM is unavailable or SKIP_AI=true.
- * Guaranteed to satisfy all constraints, select only from valid_options, and produce optimistic rationale.
+ * Automatically blends bodyweight staples alongside weighted lifts and honors specialized focus goals.
  */
 export function generateDeterministicPlan(simulationResult) {
   const recovery = simulationResult.user_summary?.lifestyle_scores?.recovery_capacity ?? 70;
   const goal = simulationResult.user_summary?.goal ?? 'MuscleGain';
   const timeConstraint = simulationResult.user_summary?.lifestyle_scores?.time_constraint ?? 'Open';
+  const focusAreas = simulationResult.user_summary?.focus_areas || [];
 
   const days = simulationResult.days.map((dayObj) => {
+    const usedIdsThisDay = new Set();
+    let hasBodyweightToday = false;
+
     const slots = dayObj.slots.map((slotObj) => {
       const options = slotObj.valid_options;
       if (!options || options.length === 0) {
         throw new Error(`Slot has zero valid options for pattern ${slotObj.pattern}`);
       }
 
-      // Prioritize exercise: if low recovery, prefer lower fatigue; otherwise prioritize staple compound/effective movements
-      let selected = options[0];
-      if (recovery < 50) {
-        const lowFatigue = options.find(o => o.fatigue_cost === 'Low') || options.find(o => o.fatigue_cost === 'Medium');
+      // Avoid repeating the exact same exercise twice on the same day when alternatives exist
+      const freshOptions = options.filter((o) => !usedIdsThisDay.has(o.id));
+      const pool = freshOptions.length > 0 ? freshOptions : options;
+
+      // 1. If this is a dedicated Focus slot (or matches user's chosen focus), narrow to focus-tagged options
+      const targetFocus = slotObj.focus_target;
+      const focusPool = targetFocus
+        ? pool.filter((o) => (o.focus_tags || []).includes(targetFocus))
+        : (focusAreas.length > 0
+            ? pool.filter((o) => (o.focus_tags || []).some((t) => focusAreas.includes(t)))
+            : []);
+      const candidatePool = focusPool.length > 0 ? focusPool : pool;
+
+      // 2. Automatically blend bodyweight calisthenics into Secondary / Accessory / Conditioning slots
+      let selected = candidatePool[0];
+      const isSecondaryOrAccessory = slotObj.priority !== 'Primary';
+      const bwOption = candidatePool.find((o) => (o.equipment || []).includes('Bodyweight'));
+
+      if (isSecondaryOrAccessory && !hasBodyweightToday && bwOption) {
+        selected = bwOption;
+      } else if (recovery < 50) {
+        const lowFatigue = candidatePool.find(o => o.fatigue_cost === 'Low') || candidatePool.find(o => o.fatigue_cost === 'Medium');
         if (lowFatigue) selected = lowFatigue;
       } else {
-        const staple = options.find(o => o.difficulty === 'Intermediate') || options[0];
+        const staple = candidatePool.find(o => o.difficulty === 'Intermediate') || candidatePool[0];
         if (staple) selected = staple;
       }
 
-      // Generate optimistic rationale
-      let reason = `Selected ${selected.name} to maximize ${selected.muscles_primary?.join('/') || 'muscle'} stimulation.`;
-      if (timeConstraint === 'Severe') {
-        reason += ` High-density mechanics provide peak stimulus in your compact session.`;
+      usedIdsThisDay.add(selected.id);
+      if ((selected.equipment || []).includes('Bodyweight')) {
+        hasBodyweightToday = true;
+      }
+
+      // Generate plain-English trainer rationale
+      const muscles = selected.muscles_primary?.join(' & ') || 'target muscles';
+      let reason = `Selected ${selected.name} to target ${muscles}.`;
+      if (targetFocus && FOCUS_LABEL_MAP[targetFocus]) {
+        reason = `Added for your ${FOCUS_LABEL_MAP[targetFocus]} focus — targets ${muscles} safely within your setup.`;
+      } else if (timeConstraint === 'Severe') {
+        reason += ` High-efficiency movement for your compact session.`;
       } else if (recovery < 50) {
-        reason += ` Strategically moderated fatigue cost preserves recovery reserves while reinforcing progressive strength.`;
+        reason += ` Keeps joint and nervous-system fatigue manageable while you recover.`;
+      } else if ((selected.equipment || []).includes('Bodyweight') && dayObj.equipment_context?.location === 'gym') {
+        reason += ` Great bodyweight staple blended in for functional strength and joint health.`;
       } else {
-        reason += ` Perfectly complements your ${goal} trajectory with optimal movement trajectory.`;
+        reason += ` Fits your ${goal === 'FatLoss' ? 'fat-loss' : 'muscle-building'} plan with steady progression.`;
       }
 
       return {
         pattern: slotObj.pattern,
+        priority: slotObj.priority,
+        focus_target: slotObj.focus_target || null,
         selected_exercise_id: selected.id,
         selected_exercise_name: selected.name,
         equipment: selected.equipment,
@@ -123,6 +160,8 @@ export function validatePlanResponse(planJson, simulationResult) {
 
       // Enforce canonical slot metadata & safe string rationale
       actualSlot.pattern = expectedSlot.pattern;
+      actualSlot.priority = expectedSlot.priority;
+      actualSlot.focus_target = expectedSlot.focus_target || null;
       actualSlot.selected_exercise_name = found.name;
       actualSlot.equipment = found.equipment;
       actualSlot.images = found.images || [];
@@ -143,7 +182,7 @@ const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
  */
 async function callGeminiApi(prompt, apiKey, timeoutMs = 12000) {
   const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${apiKey}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error('Gemini API request timed out')), timeoutMs);
 
@@ -162,7 +201,10 @@ async function callGeminiApi(prompt, apiKey, timeoutMs = 12000) {
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
       signal: controller.signal,
       body: JSON.stringify(payload)
     });
@@ -193,11 +235,15 @@ async function callGeminiApi(prompt, apiKey, timeoutMs = 12000) {
  * @param {Object} simulationResult - Output from assembleSimulation
  * @returns {Promise<Object>} Finalized plan JSON matching required schema + generation_source ('ai' | 'solver')
  */
-export async function generateFinalPlan(simulationResult) {
+export async function generateFinalPlan(simulationResult, options = {}) {
+  const { forceSolver = false, fallbackReason = null } = options;
   const apiKey = process.env.GEMINI_API_KEY;
-  const skipAi = process.env.SKIP_AI === 'true' || !apiKey || apiKey === 'your_key_here';
+  const skipAi = forceSolver || process.env.SKIP_AI === 'true' || !apiKey || apiKey === 'your_key_here' || apiKey === 'paste_your_gemini_api_key_here';
 
   if (skipAi) {
+    if (fallbackReason) {
+      console.info(`[AI Service] ${fallbackReason} — serving deterministic solver.`);
+    }
     const fallbackPlan = generateDeterministicPlan(simulationResult);
     validatePlanResponse(fallbackPlan, simulationResult);
     fallbackPlan.generation_source = 'solver';

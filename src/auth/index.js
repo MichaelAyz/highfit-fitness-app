@@ -73,7 +73,8 @@ export function parseCookies(req) {
 export function setSessionCookie(res, user) {
   const token = signSessionToken(user);
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const secure = isProd ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
     `${COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`
@@ -81,7 +82,8 @@ export function setSessionCookie(res, user) {
 }
 
 export function clearSessionCookie(res) {
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const secure = isProd ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
     `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`

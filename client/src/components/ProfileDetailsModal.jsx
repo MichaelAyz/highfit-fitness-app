@@ -11,6 +11,14 @@ const INJURY_LABELS = {
   ankle_instability: 'Ankle Instability'
 };
 
+const FOCUS_LABELS = {
+  bigger_arms: 'Bigger Arms',
+  wider_back: 'Wider Back',
+  bigger_chest: 'Bigger Chest & Shoulders',
+  stronger_legs: 'Stronger Legs & Glutes',
+  less_belly_fat: 'Less Belly Fat & Toned Core'
+};
+
 export default function ProfileDetailsModal({
   currentUser,
   userData,
@@ -39,6 +47,12 @@ export default function ProfileDetailsModal({
     { label: 'Weight', value: weightDisplay },
     { label: 'Height', value: heightDisplay },
     { label: 'Main Goal', value: userData?.goal === 'FatLoss' ? 'Lose Fat' : 'Build Muscle' },
+    {
+      label: 'Specialized Focus',
+      value: Array.isArray(userData?.focusAreas) && userData.focusAreas.length > 0
+        ? userData.focusAreas.map((id) => FOCUS_LABELS[id] || id).join(', ')
+        : 'Balanced Full Body'
+    },
     { label: 'Schedule', value: `${userData?.daysAvailable || 3} days/wk · ${userData?.timeAvailable || 45} min` },
     { label: 'Equipment', value: (userData?.equipment_access || []).join(', ') || 'Bodyweight' },
     {

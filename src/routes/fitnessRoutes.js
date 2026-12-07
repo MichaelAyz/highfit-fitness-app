@@ -66,13 +66,47 @@ router.post('/generate-plan', requireAuth, async (req, res, next) => {
       });
     }
 
-    // 1. Finalize plan through AI service (with valid_options validation + source tracking)
-    const finalPlan = await generateFinalPlan(targetSimulation);
+    // 1. Check DB-backed per-user and global 24h AI caps before calling Gemini
+    const targetUserId = req.user.id;
+    const maxUserAi = Math.max(0, Number(process.env.MAX_USER_AI_PLANS_PER_DAY ?? 2));
+    const maxGlobalAi = Math.max(0, Number(process.env.MAX_GLOBAL_AI_PLANS_PER_DAY ?? 50));
+    const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+    let forceSolver = false;
+    let fallbackReason = null;
+
+    try {
+      const [userCountRes, globalCountRes] = await Promise.all([
+        query(
+          `SELECT COUNT(*) FROM plans WHERE user_id = $1 AND generation_source = 'ai' AND created_at >= $2`,
+          [targetUserId, sinceIso]
+        ),
+        query(
+          `SELECT COUNT(*) FROM plans WHERE generation_source = 'ai' AND created_at >= $1`,
+          [sinceIso]
+        )
+      ]);
+
+      const userAiToday = Number(userCountRes.rows[0]?.count || 0);
+      const globalAiToday = Number(globalCountRes.rows[0]?.count || 0);
+
+      if (userAiToday >= maxUserAi) {
+        forceSolver = true;
+        fallbackReason = `User daily AI cap reached (${userAiToday}/${maxUserAi})`;
+      } else if (globalAiToday >= maxGlobalAi) {
+        forceSolver = true;
+        fallbackReason = `Global daily AI cap reached (${globalAiToday}/${maxGlobalAi})`;
+      }
+    } catch (quotaErr) {
+      console.warn('[AI Quota Check] Skipping quota check due to query warning:', quotaErr.message);
+    }
+
+    // 2. Finalize plan through AI service (falls back to deterministic solver when capped or offline)
+    const finalPlan = await generateFinalPlan(targetSimulation, { forceSolver, fallbackReason });
     const generationSource = finalPlan.generation_source || 'solver';
 
-    // 2. Persist profile & active plan strictly scoped to authenticated req.user.id (never trust req.body.user_id)
+    // 3. Persist profile & active plan strictly scoped to authenticated req.user.id (never trust req.body.user_id)
     const planId = crypto.randomUUID();
-    const targetUserId = req.user.id;
 
     try {
       await query(
@@ -81,7 +115,7 @@ router.post('/generate-plan', requireAuth, async (req, res, next) => {
       );
 
       if (raw_input && derivedConstraints) {
-        const assessmentVersion = raw_input.trainingLocation ? 2 : 1;
+        const assessmentVersion = Array.isArray(raw_input.focusAreas) ? 3 : (raw_input.trainingLocation ? 2 : 1);
         await query(
           `INSERT INTO profiles (user_id, assessment_version, assessment_json, constraints_json, updated_at)
            VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
@@ -101,9 +135,10 @@ router.post('/generate-plan', requireAuth, async (req, res, next) => {
       );
     } catch (dbErr) {
       console.error('[Database Error] Failed to persist plan:', dbErr);
+      const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
       return res.status(500).json({
         error: 'Database persistence failed',
-        details: dbErr.message
+        details: isProd ? 'Please try again shortly.' : dbErr.message
       });
     }
 
@@ -112,6 +147,7 @@ router.post('/generate-plan', requireAuth, async (req, res, next) => {
       plan_id: planId,
       user_id: targetUserId,
       generation_source: generationSource,
+      ai_quota_fallback: forceSolver,
       plan: finalPlan,
       days: finalPlan.days // Include top-level days array for direct spec compatibility
     });
@@ -130,13 +166,19 @@ router.put('/plans/active', requireAuth, async (req, res, next) => {
     if (!plan || !Array.isArray(plan.days)) {
       return res.status(400).json({ error: 'Valid plan object with days array is required.' });
     }
-    const planId = crypto.randomUUID();
-    const generationSource = plan.generation_source || 'solver';
+    const updated = await query(
+      `UPDATE plans SET structure_json = $1 WHERE user_id = $2 AND active = TRUE RETURNING id`,
+      [JSON.stringify(plan), req.user.id]
+    );
 
-    await query(`UPDATE plans SET active = FALSE WHERE user_id = $1`, [req.user.id]);
+    if (updated.rows.length > 0) {
+      return res.status(200).json({ success: true, plan_id: updated.rows[0].id });
+    }
+
+    const planId = crypto.randomUUID();
     await query(
       `INSERT INTO plans (id, user_id, active, generation_source, structure_json) VALUES ($1, $2, $3, $4, $5)`,
-      [planId, req.user.id, true, generationSource, JSON.stringify(plan)]
+      [planId, req.user.id, true, 'solver', JSON.stringify(plan)]
     );
 
     res.status(200).json({ success: true, plan_id: planId });

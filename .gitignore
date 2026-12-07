@@ -44,6 +44,7 @@ mockup1.avif
 mockup1.png
 mockup*
 *.avif
+!client/public/hero-mobile.avif
 
 # Editor & OS Files
 .DS_Store

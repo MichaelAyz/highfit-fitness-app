@@ -1,7 +1,8 @@
 /**
  * @file assembler.js
  * Deterministic Slot-Based Workout Assembler.
- * Matches structural template slots against the curated exercise database with per-day equipment context.
+ * Matches structural template slots against the curated exercise database with per-day equipment context
+ * and optional specialized focus goals (up to 2).
  */
 
 import { exercises } from '../data/exercises.js';
@@ -13,7 +14,9 @@ import {
   GYM_EQUIPMENT_DEFAULTS,
   HOME_EQUIPMENT_DEFAULTS,
   SLEEP_TIERS,
-  INJURY_OPTIONS
+  INJURY_OPTIONS,
+  FOCUS_GOALS,
+  normalizeFocusAreas
 } from '../engine/types.js';
 
 /**
@@ -73,7 +76,6 @@ export function buildDayEquipmentContext(userInput, dayIndex, totalDays) {
     return { location: 'gym', allowed_equipment: gymEquip };
   }
 
-  // Legacy v1 input compatibility (no trainingLocation specified)
   const inferredLocation =
     Array.isArray(fallbackEquip) &&
     fallbackEquip.length > 0 &&
@@ -88,6 +90,36 @@ export function buildDayEquipmentContext(userInput, dayIndex, totalDays) {
 }
 
 /**
+ * Returns a tailored bonus slot configuration for a specialized focus goal on a given day.
+ */
+function buildFocusSlotConfig(focusId, dayIndex) {
+  switch (focusId) {
+    case 'bigger_arms':
+      return dayIndex % 2 === 0
+        ? { priority: 'Accessory', pattern: 'Push_Horizontal', fatigueBudget: 'Low', focus_target: 'bigger_arms' }
+        : { priority: 'Accessory', pattern: 'Pull_Vertical', fatigueBudget: 'Low', focus_target: 'bigger_arms' };
+    case 'wider_back':
+      return dayIndex % 2 === 0
+        ? { priority: 'Accessory', pattern: 'Pull_Vertical', fatigueBudget: 'Low', focus_target: 'wider_back' }
+        : { priority: 'Accessory', pattern: 'Pull_Horizontal', fatigueBudget: 'Low', focus_target: 'wider_back' };
+    case 'bigger_chest':
+      return dayIndex % 2 === 0
+        ? { priority: 'Accessory', pattern: 'Push_Horizontal', fatigueBudget: 'Low', focus_target: 'bigger_chest' }
+        : { priority: 'Accessory', pattern: 'Push_Vertical', fatigueBudget: 'Low', focus_target: 'bigger_chest' };
+    case 'stronger_legs':
+      return dayIndex % 2 === 0
+        ? { priority: 'Accessory', pattern: 'Hinge', fatigueBudget: 'Low', focus_target: 'stronger_legs' }
+        : { priority: 'Accessory', pattern: 'Squat', fatigueBudget: 'Low', focus_target: 'stronger_legs' };
+    case 'less_belly_fat':
+      return dayIndex % 2 === 0
+        ? { priority: 'Conditioning', pattern: 'Core', fatigueBudget: 'Low', focus_target: 'less_belly_fat' }
+        : { priority: 'Conditioning', pattern: 'Carry', fatigueBudget: 'Low', focus_target: 'less_belly_fat' };
+    default:
+      return null;
+  }
+}
+
+/**
  * Filters the curated exercise database for a specific slot based on user profile constraints.
  * 
  * Filter hierarchy:
@@ -95,8 +127,9 @@ export function buildDayEquipmentContext(userInput, dayIndex, totalDays) {
  * 2. Equipment accessibility (per-day context)
  * 3. Injury exclusions (strict)
  * 4. Fatigue budget compatibility
+ * 5. Focus-goal preference (if slot targets a specific focus or user has focusAreas)
  */
-export function getValidOptionsForSlot(slot, userEquipment, userInjuries = [], fatigueBudget = 'Med') {
+export function getValidOptionsForSlot(slot, userEquipment, userInjuries = [], fatigueBudget = 'Med', focusAreas = []) {
   // 1. Must match slot movement pattern
   let matches = exercises.filter(ex => ex.pattern === slot.pattern);
 
@@ -125,6 +158,14 @@ export function getValidOptionsForSlot(slot, userEquipment, userInjuries = [], f
     }
   }
 
+  // 5. Dedicated focus slot preference (if exercises tagged for that focus exist in safe matches)
+  if (slot.focus_target) {
+    const focusMatches = matches.filter(ex => (ex.focus_tags || []).includes(slot.focus_target));
+    if (focusMatches.length > 0) {
+      matches = focusMatches;
+    }
+  }
+
   // Safeguard: If ultra-strict constraints left 0 matches, fallback to pattern matches without injury conflicts
   if (matches.length === 0) {
     matches = exercises.filter(ex =>
@@ -138,6 +179,16 @@ export function getValidOptionsForSlot(slot, userEquipment, userInjuries = [], f
     matches = exercises.filter(ex => ex.pattern === slot.pattern);
   }
 
+  // Softly prioritize exercises that align with user's chosen focus areas
+  const activeFocuses = Array.isArray(focusAreas) ? focusAreas : [];
+  if (activeFocuses.length > 0) {
+    matches = [...matches].sort((a, b) => {
+      const aHit = (a.focus_tags || []).some(t => activeFocuses.includes(t)) ? 1 : 0;
+      const bHit = (b.focus_tags || []).some(t => activeFocuses.includes(t)) ? 1 : 0;
+      return bHit - aHit;
+    });
+  }
+
   return matches.map(ex => ({
     id: ex.id,
     name: ex.name,
@@ -146,12 +197,13 @@ export function getValidOptionsForSlot(slot, userEquipment, userInjuries = [], f
     difficulty: ex.difficulty,
     fatigue_cost: ex.fatigue_cost,
     muscles_primary: ex.muscles_primary,
+    focus_tags: ex.focus_tags || [],
     images: ex.images || [],
     form_cues: ex.form_cues || []
   }));
 }
 
-function buildPlainEnglishSummary(userInput, userConstraints, template, days) {
+function buildPlainEnglishSummary(userInput, userConstraints, template, days, focusAreas) {
   const { lifestyle_scores, training_strategy, nutrition } = userConstraints;
   const sleepTier = SLEEP_TIERS[userInput.sleepQuality] || SLEEP_TIERS.Med;
   const injuries = userInput.injuries || userInput.injury_flags || [];
@@ -159,10 +211,13 @@ function buildPlainEnglishSummary(userInput, userConstraints, template, days) {
   const injuryLabelMap = Object.fromEntries(INJURY_OPTIONS.map((i) => [i.id, i.label]));
   const protectedLabels = injuries.map((id) => injuryLabelMap[id] || id);
 
+  const focusLabelMap = Object.fromEntries(FOCUS_GOALS.map((f) => [f.id, f.label]));
+  const focusLabels = focusAreas.map((id) => focusLabelMap[id] || id);
+
   const gymCount = days.filter((d) => d.equipment_context?.location === 'gym').length;
   const homeCount = days.filter((d) => d.equipment_context?.location === 'home').length;
 
-  let locationSummary = `${gymCount} Gym day${gymCount === 1 ? '' : 's'} per week`;
+  let locationSummary = `${gymCount} Gym day${gymCount === 1 ? '' : 's'} per week (with bodyweight staples mixed in)`;
   if (gymCount > 0 && homeCount > 0) {
     locationSummary = `Mixed schedule: ${gymCount} Gym day${gymCount === 1 ? '' : 's'} + ${homeCount} Home day${homeCount === 1 ? '' : 's'}`;
   } else if (homeCount > 0 && gymCount === 0) {
@@ -179,6 +234,14 @@ function buildPlainEnglishSummary(userInput, userConstraints, template, days) {
     reasons.push(`Your ${sleepTier.label.toLowerCase()} sleep and recovery level (${lifestyle_scores.recovery_capacity}%) comfortably support ${training_strategy.frequency_cap} focused training days per week.`);
   }
 
+  let focusSummary = 'Balanced Full Body — evenly develops strength, muscle, and core stability.';
+  if (focusLabels.length > 0) {
+    focusSummary = `Tailored for ${focusLabels.join(' + ')} with targeted bonus focus slots mixed into your weekly split.`;
+    if (focusAreas.includes('less_belly_fat')) {
+      focusSummary += ' Note: spot-reducing belly fat isn\'t possible with abs alone, so we paired your calorie target with full-body strength and extra core/conditioning finishers to burn more energy and tighten your midsection.';
+    }
+  }
+
   const nutritionSummary = userInput.goal === 'FatLoss'
     ? `Aim for ~${nutrition.target_calories.toLocaleString()} kcal/day (a steady fat-loss target that stays safely above your ${nutrition.bmr.toLocaleString()} kcal base rate) with ${nutrition.protein_target}g of protein to protect muscle.`
     : `Aim for ~${nutrition.target_calories.toLocaleString()} kcal/day (a controlled +250 kcal surplus) with ${nutrition.protein_target}g of protein to fuel steady muscle growth.`;
@@ -190,6 +253,8 @@ function buildPlainEnglishSummary(userInput, userConstraints, template, days) {
   return {
     split_name: template.name,
     sleep_label: sleepTier.label,
+    focus_labels: focusLabels,
+    focus_summary: focusSummary,
     why_split: reasons.join(' '),
     location_summary: locationSummary,
     nutrition_summary: nutritionSummary,
@@ -204,15 +269,12 @@ function buildPlainEnglishSummary(userInput, userConstraints, template, days) {
 
 /**
  * Assembles the full simulation structure for review and downstream AI selection.
- * 
- * @param {Object} userInput - Raw input or profile (equipment_access, trainingLocation, injuries, goal)
- * @param {Object} userConstraints - Output of generateUserConstraints (nutrition, lifestyle_scores, training_strategy)
- * @returns {Object} Simulation result with days, per-day equipment_context, slots, valid_options, and plain-English summary
  */
 export function assembleSimulation(userInput, userConstraints) {
   const { training_strategy, lifestyle_scores, nutrition } = userConstraints;
   const template = selectTemplate(training_strategy, lifestyle_scores.time_constraint);
   const injuries = userInput.injuries || userInput.injury_flags || [];
+  const focusAreas = normalizeFocusAreas(userInput.focusAreas || userInput.focus_areas || []);
 
   const selectedDays = template.days.slice(0, training_strategy.frequency_cap);
   const totalDays = selectedDays.length;
@@ -220,12 +282,21 @@ export function assembleSimulation(userInput, userConstraints) {
   const days = selectedDays.map((dayConfig, dayIndex) => {
     const equipmentContext = buildDayEquipmentContext(userInput, dayIndex, totalDays);
 
-    const slots = dayConfig.slots.map(slotConfig => {
+    // Base template slots + 1 optional specialized focus slot (skipped only on Severe <45m time crunch)
+    const slotConfigs = [...dayConfig.slots];
+    if (focusAreas.length > 0 && lifestyle_scores.time_constraint !== TIME_CONSTRAINT.SEVERE) {
+      const targetFocus = focusAreas[dayIndex % focusAreas.length];
+      const bonusSlot = buildFocusSlotConfig(targetFocus, dayIndex);
+      if (bonusSlot) slotConfigs.push(bonusSlot);
+    }
+
+    const slots = slotConfigs.map(slotConfig => {
       const validOptions = getValidOptionsForSlot(
         slotConfig,
         equipmentContext.allowed_equipment,
         injuries,
-        training_strategy.fatigue_budget
+        training_strategy.fatigue_budget,
+        focusAreas
       );
 
       const prescription = getSlotPrescription(
@@ -238,6 +309,7 @@ export function assembleSimulation(userInput, userConstraints) {
       return {
         priority: slotConfig.priority,
         pattern: slotConfig.pattern,
+        focus_target: slotConfig.focus_target || null,
         fatigue_budget: slotConfig.fatigueBudget,
         prescription,
         valid_options: validOptions
@@ -251,11 +323,12 @@ export function assembleSimulation(userInput, userConstraints) {
     };
   });
 
-  const summary = buildPlainEnglishSummary(userInput, userConstraints, template, days);
+  const summary = buildPlainEnglishSummary(userInput, userConstraints, template, days, focusAreas);
 
   return {
     user_summary: {
       goal: userInput.goal,
+      focus_areas: focusAreas,
       nutrition,
       lifestyle_scores,
       training_strategy

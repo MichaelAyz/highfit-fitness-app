@@ -7,6 +7,8 @@ import {
   LEVEL_3,
   SLEEP_TIERS,
   INJURY_OPTIONS,
+  FOCUS_GOALS,
+  normalizeFocusAreas,
   MOVEMENT_PATTERN,
   EQUIPMENT,
 } from '../src/engine/types.js';
@@ -87,6 +89,9 @@ test('constants and enums are frozen and well-formed', () => {
   assert.strictEqual(SLEEP_TIERS.Med.label, '5–7 hrs');
   assert.strictEqual(SLEEP_TIERS.High.label, '7+ hrs');
   assert.strictEqual(INJURY_OPTIONS.length, 8);
+  assert.strictEqual(FOCUS_GOALS.length, 6);
+  assert.deepStrictEqual(normalizeFocusAreas(['less_belly_fat', 'wider_back', 'bigger_arms']), ['less_belly_fat', 'wider_back']);
+  assert.deepStrictEqual(normalizeFocusAreas(['balanced', 'invalid']), []);
   assert.ok(Object.isFrozen(MOVEMENT_PATTERN));
   assert.ok(Object.isFrozen(EQUIPMENT));
 });

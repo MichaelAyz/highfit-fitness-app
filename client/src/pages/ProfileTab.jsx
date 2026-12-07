@@ -349,11 +349,7 @@ export default function ProfileTab({
 
         {/* Reset to Fresh User */}
         <div
-          onClick={() => {
-            if (confirm('Start fresh as a new user? This will sign you out and clear local state.')) {
-              onResetToFreshUser();
-            }
-          }}
+          onClick={onResetToFreshUser}
           style={{
             background: 'var(--bg-card)',
             border: '1px solid #FFCDD2',
@@ -381,10 +377,10 @@ export default function ProfileTab({
             </div>
             <div>
               <div style={{ fontSize: '14px', fontWeight: '700', color: '#D32F2F' }}>
-                Reset to Fresh User
+                Start Fresh / New Account
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                Clear local session &amp; restart onboarding
+                Log out and start a brand-new setup
               </div>
             </div>
           </div>

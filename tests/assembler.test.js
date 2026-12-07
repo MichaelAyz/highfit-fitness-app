@@ -111,3 +111,31 @@ test('assembleSimulation assigns per-day Gym vs Home equipment_context on mixed 
   assert.deepStrictEqual(simulation.days[2].equipment_context.allowed_equipment, ['Bodyweight', 'Band']);
   assert.ok(simulation.summary && simulation.summary.why_split && simulation.summary.location_summary.includes('Mixed'));
 });
+
+test('assembleSimulation injects specialized focus slots (up to 2) and honest less_belly_fat summary', () => {
+  const userInput = {
+    age: 27,
+    gender: GENDER.MALE,
+    weightKg: 82,
+    heightCm: 179,
+    goal: GOAL.FAT_LOSS,
+    focusAreas: ['less_belly_fat', 'wider_back'],
+    sleepQuality: LEVEL_3.HIGH,
+    stressLevel: LEVEL_3.LOW,
+    timeAvailable: 55,
+    daysAvailable: 3,
+    trainingLocation: 'gym',
+    injuries: []
+  };
+
+  const userConstraints = {
+    nutrition: { bmr: 1800, tdee: 2520, target_calories: 2020, protein_target: 164 },
+    lifestyle_scores: { recovery_capacity: 100, stress_load: LEVEL_3.LOW, time_constraint: TIME_CONSTRAINT.MODERATE },
+    training_strategy: { frequency_cap: 3, volume_tier: LEVEL_3.MED, intensity_tier: LEVEL_3.MED, fatigue_budget: LEVEL_3.MED }
+  };
+
+  const simulation = assembleSimulation(userInput, userConstraints);
+  assert.strictEqual(simulation.days[0].slots.some((s) => s.focus_target === 'less_belly_fat'), true);
+  assert.strictEqual(simulation.days[1].slots.some((s) => s.focus_target === 'wider_back'), true);
+  assert.ok(simulation.summary.focus_summary.toLowerCase().includes('spot-reducing'));
+});

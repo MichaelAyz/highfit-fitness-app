@@ -857,3 +857,159 @@ html, body {
   border-color: var(--primary-orange);
   background: var(--bg-surface);
 }
+
+/* ==========================================================================
+   FULL-BLEED RESPONSIVE WELCOME / LANDING HERO (First-Time Users)
+   ========================================================================== */
+.welcome-hero {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  color: #FFFFFF;
+  background-color: #0B0E14;
+  background-image:
+    linear-gradient(180deg, rgba(11, 14, 20, 0.72) 0%, rgba(11, 14, 20, 0.84) 55%, rgba(11, 14, 20, 0.96) 100%),
+    url('/hero-mobile.avif');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+@media (min-width: 768px) {
+  .welcome-hero {
+    background-image:
+      linear-gradient(105deg, rgba(11, 14, 20, 0.94) 0%, rgba(11, 14, 20, 0.78) 54%, rgba(11, 14, 20, 0.58) 100%),
+      url('/hero-desktop.jpg');
+  }
+}
+
+.welcome-topbar {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 20px 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.welcome-login-btn {
+  background: #171C26;
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 9px 18px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.welcome-login-btn:hover {
+  border-color: var(--primary-orange);
+  background: #1F2633;
+}
+
+.welcome-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px 20px 44px 20px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+  align-items: center;
+  align-content: center;
+}
+
+@media (min-width: 900px) {
+  .welcome-topbar {
+    padding: 28px 32px 12px 32px;
+  }
+  .welcome-main {
+    padding: 24px 32px 64px 32px;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 48px;
+  }
+}
+
+.welcome-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 100, 51, 0.16);
+  border: 1px solid rgba(255, 100, 51, 0.4);
+  color: #FF8A65;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  margin-bottom: 16px;
+}
+
+.welcome-headline {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.9px;
+  color: #FFFFFF;
+  margin-bottom: 14px;
+}
+
+@media (min-width: 768px) {
+  .welcome-headline {
+    font-size: 48px;
+    letter-spacing: -1.2px;
+  }
+}
+
+.welcome-headline span {
+  color: var(--primary-orange);
+}
+
+.welcome-subcopy {
+  font-size: 15px;
+  color: #CBD5E1;
+  line-height: 1.6;
+  max-width: 500px;
+  margin-bottom: 26px;
+}
+
+.welcome-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.welcome-features {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.welcome-feature-card {
+  background: #141923;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.welcome-feature-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
