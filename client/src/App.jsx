@@ -538,7 +538,7 @@ export default function App() {
         {/* Onboarding & Value-First Assessment Stepper */}
         {showOnboarding && (
           <OnboardingModal
-            initialData={userData}
+            initialData={hasCompletedOnboarding ? userData : null}
             currentUser={currentUser}
             settings={settings}
             onClose={() => setShowOnboarding(false)}
